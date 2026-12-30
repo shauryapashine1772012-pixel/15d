@@ -31,6 +31,7 @@ import { CoverArt } from './components/CoverArt';
 import { LibraryPanel } from './components/LibraryPanel';
 import { PresetsView } from './components/PresetsView';
 import { SpatialMotionStrip } from './components/SpatialMotionStrip';
+import { SpatialOrbitDisplay } from './components/SpatialOrbitDisplay';
 import { SpatialRack } from './components/SpatialRack';
 import { SpectrumBar } from './components/SpectrumBar';
 import { TopBar } from './components/TopBar';
@@ -501,7 +502,7 @@ export default function App() {
             {/* Left / Center: Full-Bleed Now Playing Hero */}
             <section
               aria-label="Now playing 16D stage"
-              className="flex flex-col justify-between min-h-0 lg:overflow-y-auto aura-scroll lg:pr-2 gap-4"
+              className="flex flex-col justify-between min-h-0 lg:overflow-y-auto aura-scroll lg:pr-2 gap-3"
             >
               {/* Top Utility Strip: Headphones hint + Wallpaper Selector */}
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -629,12 +630,17 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Linear Non-Touch 16D Motion Telemetry Strip (circle touch removed) */}
-              <SpatialMotionStrip
-                spatial={spatial}
-                position={playback.position}
-                isPlaying={playback.isPlaying}
-              />
+              {/* Read-Only Live 16D Orbit Visual + Linear Telemetry Strip */}
+              <div className="grid grid-cols-1 md:grid-cols-[1.08fr_1fr] gap-4 items-stretch">
+                <SpatialOrbitDisplay spatial={spatial} isPlaying={playback.isPlaying} />
+                <div className="flex flex-col justify-center">
+                  <SpatialMotionStrip
+                    spatial={spatial}
+                    position={playback.position}
+                    isPlaying={playback.isPlaying}
+                  />
+                </div>
+              </div>
 
               {/* Live Frequency Spectrum */}
               <div className="space-y-2">

@@ -12,7 +12,6 @@ import {
   clamp,
   computePinnaCutoffHz,
   computeSpatialPosition,
-  computeStereoPan,
   generateImpulseSamples,
 } from './spatialMath';
 import { synthesizeTrackBuffer } from './synthTracks';
@@ -150,17 +149,17 @@ export class AuraAudioEngine {
     const AudioCtx =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    const ctx = new AudioCtx();
+    const ctx = new AudioCtx({ latencyHint: 'interactive' });
     this.ctx = ctx;
 
-    // Input gain stage
+    // Clean headroom pre-gain so loud uploaded songs never clip or sound buzzy/stringy
     const preGain = ctx.createGain();
-    preGain.gain.value = 0.92;
+    preGain.gain.value = 0.68;
 
-    // Dedicated sub-bass boost shelf
+    // Gentle low-end bass shelf
     const bassShelf = ctx.createBiquadFilter();
     bassShelf.type = 'lowshelf';
-    bassShelf.frequency.value = 85;
+    bassShelf.frequency.value = 82;
     bassShelf.gain.value = this.spatial.bassBoost;
 
     // 5-band Graphic EQ chain
@@ -179,13 +178,14 @@ export class AuraAudioEngine {
     pinnaFilter.frequency.value = 18000;
     pinnaFilter.Q.value = 0.65;
 
-    // True HRTF 3D Spatial Panner (front / back / overhead elevation)
+    // Pure HRTF 3D Spatial Panner (front / back / overhead / under)
+    // Avoids parallel undelayed StereoPanner comb-filtering ("string/metallic" buzz).
     const panner = ctx.createPanner();
     panner.panningModel = 'HRTF';
     panner.distanceModel = 'inverse';
-    panner.refDistance = 1.15;
+    panner.refDistance = 0.95;
     panner.maxDistance = 16;
-    panner.rolloffFactor = 1.1;
+    panner.rolloffFactor = 0.72;
     panner.coneInnerAngle = 360;
     panner.coneOuterAngle = 360;
     panner.coneOuterGain = 1;
@@ -201,13 +201,13 @@ export class AuraAudioEngine {
       listener.upZ.value = 0;
     }
 
-    // Parallel crisp stereo panner sweep (keeps 16D L-R motion vivid on earbuds & speakers)
+    // Legacy field kept silenced (zero comb-filtering)
     const stereoPanner = ctx.createStereoPanner();
     stereoPanner.pan.value = 0;
     const stereoBlendGain = ctx.createGain();
-    stereoBlendGain.gain.value = 0.45;
+    stereoBlendGain.gain.value = 0;
 
-    // Dry / Dual A/B Reverb (zero-click live chamber crossfade) / Cross-Ear Ping-Pong Echo buses
+    // Dry / Dual A/B Reverb (zero-click live chamber crossfade) / Warm Ping-Pong Echo buses
     const dryGain = ctx.createGain();
     const reverbNodeA = ctx.createConvolver();
     const reverbGainA = ctx.createGain();
@@ -217,40 +217,46 @@ export class AuraAudioEngine {
     reverbGainB.gain.value = 0;
 
     const delayLeft = ctx.createDelay(1.0);
-    delayLeft.delayTime.value = 0.21;
+    delayLeft.delayTime.value = 0.22;
     const delayRight = ctx.createDelay(1.0);
-    delayRight.delayTime.value = 0.305;
+    delayRight.delayTime.value = 0.31;
+    const delayDampLeft = ctx.createBiquadFilter();
+    delayDampLeft.type = 'lowpass';
+    delayDampLeft.frequency.value = 2400;
+    const delayDampRight = ctx.createBiquadFilter();
+    delayDampRight.type = 'lowpass';
+    delayDampRight.frequency.value = 2400;
     const delayFbLeft = ctx.createGain();
-    delayFbLeft.gain.value = 0.34;
+    delayFbLeft.gain.value = 0.22;
     const delayFbRight = ctx.createGain();
-    delayFbRight.gain.value = 0.34;
+    delayFbRight.gain.value = 0.22;
     const delayPanLeft = ctx.createStereoPanner();
-    delayPanLeft.pan.value = -0.88;
+    delayPanLeft.pan.value = -0.82;
     const delayPanRight = ctx.createStereoPanner();
-    delayPanRight.pan.value = 0.88;
+    delayPanRight.pan.value = 0.82;
     const delayGain = ctx.createGain();
 
-    // Master dynamics + volume + analyser
+    // Transparent soft master limiter (prevents pumping/clipping on heavy tracks)
     const compressor = ctx.createDynamicsCompressor();
-    compressor.threshold.value = -12;
-    compressor.knee.value = 18;
-    compressor.ratio.value = 4;
-    compressor.attack.value = 0.008;
-    compressor.release.value = 0.22;
+    compressor.threshold.value = -6;
+    compressor.knee.value = 24;
+    compressor.ratio.value = 2.5;
+    compressor.attack.value = 0.012;
+    compressor.release.value = 0.2;
 
     const masterGain = ctx.createGain();
     masterGain.gain.value = this.muted ? 0 : this.volume;
 
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 256;
-    analyser.smoothingTimeConstant = 0.8;
+    analyser.smoothingTimeConstant = 0.78;
     this.freqData = new Uint8Array(analyser.frequencyBinCount);
     this.waveData = new Uint8Array(analyser.fftSize);
 
-    // Wire graph:
-    // preGain -> bassShelf -> EQ chain -> pinnaFilter -> { HRTF Panner -> dryGain, StereoPanner -> stereoBlendGain } -> compressor
-    // { HRTF Panner + StereoPanner } -> Reverb Convolver -> reverbGain -> compressor
-    // pinnaFilter -> Ping-Pong Cross-Ear Delay (L <-> R) -> delayGain -> compressor
+    // Pure comb-filter-free graph:
+    // preGain -> bassShelf -> EQ -> pinnaFilter -> HRTF Panner -> dryGain -> compressor
+    // HRTF Panner -> Reverb A/B -> compressor
+    // pinnaFilter -> warm damped Ping-Pong Echo (L <-> R) -> delayGain -> compressor
     preGain.connect(bassShelf);
     let tail: AudioNode = bassShelf;
     for (const eqNode of eqNodes) {
@@ -263,29 +269,25 @@ export class AuraAudioEngine {
     panner.connect(dryGain);
     dryGain.connect(compressor);
 
-    pinnaFilter.connect(stereoPanner);
-    stereoPanner.connect(stereoBlendGain);
-    stereoBlendGain.connect(compressor);
-
     panner.connect(reverbNodeA);
-    stereoPanner.connect(reverbNodeA);
     reverbNodeA.connect(reverbGainA);
     reverbGainA.connect(compressor);
 
     panner.connect(reverbNodeB);
-    stereoPanner.connect(reverbNodeB);
     reverbNodeB.connect(reverbGainB);
     reverbGainB.connect(compressor);
 
-    // True ping-pong cross-ear echo: L delay feeds R delay and vice versa
+    // Warm lowpass-damped ping-pong cross-ear echo (zero metallic ringing)
     pinnaFilter.connect(delayLeft);
-    delayLeft.connect(delayFbLeft);
+    delayLeft.connect(delayDampLeft);
+    delayDampLeft.connect(delayFbLeft);
     delayFbLeft.connect(delayRight);
-    delayRight.connect(delayFbRight);
+    delayRight.connect(delayDampRight);
+    delayDampRight.connect(delayFbRight);
     delayFbRight.connect(delayLeft);
 
-    delayLeft.connect(delayPanLeft);
-    delayRight.connect(delayPanRight);
+    delayDampLeft.connect(delayPanLeft);
+    delayDampRight.connect(delayPanRight);
     delayPanLeft.connect(delayGain);
     delayPanRight.connect(delayGain);
     delayGain.connect(compressor);
@@ -350,7 +352,7 @@ export class AuraAudioEngine {
 
   private getTargetReverbGain(): number {
     if (!this.spatial.enabled) return 0;
-    return clamp(this.spatial.reverbMix, 0, 0.85) * 0.72;
+    return clamp(this.spatial.reverbMix, 0, 0.85) * 0.52;
   }
 
   private applyReverbImpulse(space: ReverbSpace, immediate = false): void {
@@ -375,7 +377,7 @@ export class AuraAudioEngine {
       return;
     }
 
-    // Crossfade smoothly between A and B convolvers so live chamber switching never clicks
+    // Crisp click-free crossfade (65ms) between A and B convolvers for instant live feel
     const nextSlot: 'A' | 'B' = this.activeReverbSlot === 'A' ? 'B' : 'A';
     const nextNode = nextSlot === 'A' ? this.reverbNodeA : this.reverbNodeB;
     const nextGain = nextSlot === 'A' ? this.reverbGainA : this.reverbGainB;
@@ -386,8 +388,8 @@ export class AuraAudioEngine {
     prevGain.gain.cancelScheduledValues(now);
     nextGain.gain.setValueAtTime(nextGain.gain.value, now);
     prevGain.gain.setValueAtTime(prevGain.gain.value, now);
-    nextGain.gain.linearRampToValueAtTime(targetWet, now + 0.14);
-    prevGain.gain.linearRampToValueAtTime(0, now + 0.16);
+    nextGain.gain.linearRampToValueAtTime(targetWet, now + 0.065);
+    prevGain.gain.linearRampToValueAtTime(0, now + 0.075);
     this.activeReverbSlot = nextSlot;
   }
 
@@ -404,65 +406,56 @@ export class AuraAudioEngine {
       return;
     }
     const now = this.ctx.currentTime;
-    const immersion = clamp(this.spatial.immersion ?? 0.92, 0, 1);
     const activeGain = this.activeReverbSlot === 'A' ? this.reverbGainA : this.reverbGainB;
     const idleGain = this.activeReverbSlot === 'A' ? this.reverbGainB : this.reverbGainA;
 
     if (this.spatial.enabled) {
       const wet = clamp(this.spatial.reverbMix, 0, 0.85);
       const echo = clamp(this.spatial.echoMix, 0, 0.45);
-      this.dryGain.gain.setTargetAtTime(0.62 - wet * 0.18, now, 0.04);
-      this.stereoBlendGain.gain.setTargetAtTime(0.32 + immersion * 0.34, now, 0.04);
+      this.dryGain.gain.setTargetAtTime(0.92 - wet * 0.22, now, 0.012);
+      this.stereoBlendGain.gain.setTargetAtTime(0, now, 0.012);
       if (!skipReverbRamp) {
-        activeGain.gain.setTargetAtTime(wet * 0.72, now, 0.045);
-        idleGain.gain.setTargetAtTime(0, now, 0.045);
+        activeGain.gain.setTargetAtTime(wet * 0.52, now, 0.012);
+        idleGain.gain.setTargetAtTime(0, now, 0.012);
       }
-      this.delayGain.gain.setTargetAtTime(echo * (0.55 + immersion * 0.35), now, 0.04);
-      this.bassShelf.gain.setTargetAtTime(this.spatial.bassBoost, now, 0.05);
+      this.delayGain.gain.setTargetAtTime(echo * 0.48, now, 0.012);
+      this.bassShelf.gain.setTargetAtTime(clamp(this.spatial.bassBoost, 0, 10), now, 0.015);
     } else {
-      this.dryGain.gain.setTargetAtTime(1, now, 0.04);
-      this.stereoBlendGain.gain.setTargetAtTime(0, now, 0.04);
+      this.dryGain.gain.setTargetAtTime(1, now, 0.012);
+      this.stereoBlendGain.gain.setTargetAtTime(0, now, 0.012);
       if (!skipReverbRamp) {
-        activeGain.gain.setTargetAtTime(0, now, 0.04);
-        idleGain.gain.setTargetAtTime(0, now, 0.04);
+        activeGain.gain.setTargetAtTime(0, now, 0.012);
+        idleGain.gain.setTargetAtTime(0, now, 0.012);
       }
-      this.delayGain.gain.setTargetAtTime(0, now, 0.04);
-      this.bassShelf.gain.setTargetAtTime(0, now, 0.05);
+      this.delayGain.gain.setTargetAtTime(0, now, 0.012);
+      this.bassShelf.gain.setTargetAtTime(0, now, 0.015);
     }
   }
 
   private applyPannerPosition(pos: SpatialPosition): void {
     if (!this.ctx || !this.panner) return;
     const now = this.ctx.currentTime;
-    const immersion = clamp(this.spatial.immersion ?? 0.92, 0, 1);
-    const target = this.spatial.enabled ? pos : { x: 0, y: 0, z: -1.4 };
+    const immersion = clamp(this.spatial.immersion ?? 0.95, 0, 1);
+    const target = this.spatial.enabled ? pos : { x: 0, y: 0, z: -1.2 };
 
+    // Near-zero smoothing constant (9ms) keeps motion click-free yet tightly responsive & live
     if (this.panner.positionX) {
-      this.panner.positionX.setTargetAtTime(target.x, now, 0.04);
-      this.panner.positionY.setTargetAtTime(target.y, now, 0.04);
-      this.panner.positionZ.setTargetAtTime(target.z, now, 0.04);
+      this.panner.positionX.setTargetAtTime(target.x, now, 0.009);
+      this.panner.positionY.setTargetAtTime(target.y, now, 0.009);
+      this.panner.positionZ.setTargetAtTime(target.z, now, 0.009);
     } else {
       this.panner.setPosition(target.x, target.y, target.z);
     }
 
-    if (this.stereoPanner) {
-      const pan = this.spatial.enabled
-        ? computeStereoPan(target.x, this.spatial.radius, immersion)
-        : 0;
-      this.stereoPanner.pan.setTargetAtTime(pan, now, 0.035);
-    }
-
     if (this.pinnaFilter) {
       const cutoff = this.spatial.enabled
-        ? computePinnaCutoffHz(target.z, this.spatial.radius, immersion)
+        ? computePinnaCutoffHz(target.z, this.spatial.radius, immersion * 0.72)
         : 19500;
-      this.pinnaFilter.frequency.setTargetAtTime(cutoff, now, 0.055);
+      this.pinnaFilter.frequency.setTargetAtTime(cutoff, now, 0.014);
     }
 
-    // Subtle rhythmic presence lift on each live 16D jump hop so leaps feel punchy on earbuds & speakers
     if (this.preGain) {
-      const pulse = this.spatial.enabled ? clamp(pos.jumpPulse ?? 0, 0, 1) : 0;
-      this.preGain.gain.setTargetAtTime(0.86 + pulse * 0.16, now, 0.03);
+      this.preGain.gain.setTargetAtTime(0.68, now, 0.015);
     }
   }
 
@@ -735,62 +728,54 @@ export class AuraAudioEngine {
     const panner = offline.createPanner();
     panner.panningModel = 'HRTF';
     panner.distanceModel = 'inverse';
-    panner.refDistance = 1.15;
+    panner.refDistance = 0.95;
     panner.maxDistance = 16;
-    panner.rolloffFactor = 1.1;
+    panner.rolloffFactor = 0.72;
 
-    const stereoPanner = offline.createStereoPanner();
-    const stereoBlend = offline.createGain();
-    const immersion = clamp(this.spatial.immersion ?? 0.92, 0, 1);
-    stereoBlend.gain.value = this.spatial.enabled ? 0.32 + immersion * 0.34 : 0;
+    const immersion = clamp(this.spatial.immersion ?? 0.95, 0, 1);
 
-    // Schedule 16D spatial orbit + jumping bounce + pinna shadowing + stereo sweep keyframes
-    const stepSec = 0.06;
+    // Schedule pure HRTF 16D orbit + pinna shadowing keyframes (no comb-filter parallel panner)
+    const stepSec = 0.04;
     const dir = this.spatial.reverse ? -1 : 1;
     const radPerSec = (this.spatial.speedRpm * 2 * Math.PI) / 60;
-    const jumpRate = clamp(this.spatial.jumpRate ?? 1.6, 0.5, 4.0);
+    const jumpRate = clamp(this.spatial.jumpRate ?? 1.8, 0.5, 4.0);
     for (let t = 0; t <= renderDuration; t += stepSec) {
       const phase =
         this.spatial.enabled && this.spatial.pattern !== 'manual' ? dir * radPerSec * t : 0;
       const jumpPhase = this.spatial.enabled ? jumpRate * Math.PI * t : 0;
       const pos = this.spatial.enabled
         ? computeSpatialPosition(phase, { ...this.spatial, jumpPhaseRad: jumpPhase })
-        : { x: 0, y: 0, z: -1.4 };
+        : { x: 0, y: 0, z: -1.2 };
       panner.positionX.setValueAtTime(pos.x, t);
       panner.positionY.setValueAtTime(pos.y, t);
       panner.positionZ.setValueAtTime(pos.z, t);
-      stereoPanner.pan.setValueAtTime(
-        this.spatial.enabled ? computeStereoPan(pos.x, this.spatial.radius, immersion) : 0,
-        t,
-      );
       pinnaFilter.frequency.setValueAtTime(
-        this.spatial.enabled ? computePinnaCutoffHz(pos.z, this.spatial.radius, immersion) : 19500,
+        this.spatial.enabled
+          ? computePinnaCutoffHz(pos.z, this.spatial.radius, immersion * 0.72)
+          : 19500,
         t,
       );
     }
 
     const wet = this.spatial.enabled ? clamp(this.spatial.reverbMix, 0, 0.85) : 0;
     const dryGain = offline.createGain();
-    dryGain.gain.value = this.spatial.enabled ? 0.62 - wet * 0.18 : 1;
+    dryGain.gain.value = this.spatial.enabled ? 0.92 - wet * 0.22 : 1;
 
     const reverb = offline.createConvolver();
     reverb.buffer = this.getImpulseBuffer(offline, this.spatial.reverbSpace);
     const reverbGain = offline.createGain();
-    reverbGain.gain.value = wet * 0.72;
+    reverbGain.gain.value = wet * 0.52;
 
     const comp = offline.createDynamicsCompressor();
-    comp.threshold.value = -12;
-    comp.ratio.value = 4;
+    comp.threshold.value = -6;
+    comp.knee.value = 24;
+    comp.ratio.value = 2.5;
 
     tail.connect(pinnaFilter);
     pinnaFilter.connect(panner);
     panner.connect(dryGain);
     dryGain.connect(comp);
-    pinnaFilter.connect(stereoPanner);
-    stereoPanner.connect(stereoBlend);
-    stereoBlend.connect(comp);
     panner.connect(reverb);
-    stereoPanner.connect(reverb);
     reverb.connect(reverbGain);
     reverbGain.connect(comp);
     comp.connect(offline.destination);

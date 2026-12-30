@@ -17,30 +17,30 @@ export const EQ_BANDS: EqBandMeta[] = [
 ];
 
 export const DEFAULT_EQ: EqGains = {
-  sub: 2,
-  bass: 1,
+  sub: 1.5,
+  bass: 0.5,
   mid: 0,
-  presence: 1.5,
-  air: 2,
+  presence: 0.5,
+  air: 1.0,
 };
 
 export const DEFAULT_SPATIAL: SpatialSettings = {
   enabled: true,
-  pattern: 'helix',
-  speedRpm: 6.0,
-  radius: 2.8,
-  elevationDepth: 2.0,
-  reverbMix: 0.36,
+  pattern: 'jumping',
+  speedRpm: 19.4, // ~3.1 s lap around, over & under
+  radius: 1.05,   // intimate close ear wrap (~94% closeness)
+  elevationDepth: 1.8,
+  reverbMix: 0.24,
   reverbSpace: 'concert',
-  echoMix: 0.16,
-  immersion: 0.92,
-  bassBoost: 4.0,
+  echoMix: 0.08,
+  immersion: 0.95,
+  bassBoost: 2.0,
   manualX: 0.5,
   manualZ: -0.6,
   manualY: 0.25,
   reverse: false,
-  jumpAmount: 0.3,
-  jumpRate: 1.6,
+  jumpAmount: 0.85,
+  jumpRate: 1.8,
 };
 
 export const SPATIAL_PATTERNS: Array<{
@@ -48,9 +48,9 @@ export const SPATIAL_PATTERNS: Array<{
   label: string;
   hint: string;
 }> = [
+  { id: 'jumping', label: '16D Loop', hint: 'Around, over & under peanut leap' },
   { id: 'helix', label: 'Helix', hint: '360° orbit with overhead lift' },
   { id: 'circle', label: 'Orbit', hint: 'Smooth horizontal surround circle' },
-  { id: 'jumping', label: 'Jump', hint: 'Bouncy ear-to-ear vertical leaps' },
   { id: 'figure8', label: 'Fig 8', hint: 'Cross-ear infinity sweep' },
   { id: 'pendulum', label: 'Arc', hint: 'Wide left-right stereo swing' },
   { id: 'breathing', label: 'Pulse', hint: 'Close-to-far radial zoom' },
@@ -110,36 +110,36 @@ export const REVERB_SPACES: Array<{
 export const BUILT_IN_PRESETS: SpatialPreset[] = [
   {
     id: 'preset-16d-helix',
-    name: '16D Studio Orbit',
-    description: 'Elevated helical orbit inside a warm concert hall with balanced clarity.',
+    name: '16D Close Loop',
+    description: 'Fast 3.1s around, over & under orbit tightly wrapped around the ears.',
     isCustom: false,
     spatial: { ...DEFAULT_SPATIAL },
     eq: { ...DEFAULT_EQ },
   },
   {
     id: 'preset-16d-jump',
-    name: '16D Jump Bounce',
-    description: 'High-energy ear-to-ear vertical jumping motion with deep sub-bass punch.',
+    name: '16D Hyper Jump',
+    description: 'Crisp high-closeness ear-to-ear vertical leaps with tight hall clarity.',
     isCustom: false,
     spatial: {
       enabled: true,
       pattern: 'jumping',
-      speedRpm: 8.5,
-      radius: 3.1,
-      elevationDepth: 2.8,
-      reverbMix: 0.38,
-      reverbSpace: 'club',
-      echoMix: 0.24,
+      speedRpm: 24.0,
+      radius: 0.85,
+      elevationDepth: 2.1,
+      reverbMix: 0.22,
+      reverbSpace: 'concert',
+      echoMix: 0.06,
       immersion: 1.0,
-      bassBoost: 6.5,
+      bassBoost: 3.0,
       manualX: 0,
       manualZ: -0.7,
       manualY: 0,
       reverse: false,
-      jumpAmount: 0.92,
+      jumpAmount: 1.0,
       jumpRate: 2.2,
     },
-    eq: { sub: 4.5, bass: 3, mid: -0.5, presence: 2, air: 2.5 },
+    eq: { sub: 2.0, bass: 1.0, mid: 0, presence: 0.5, air: 1.0 },
   },
   {
     id: 'preset-8d-classic',

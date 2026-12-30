@@ -41,8 +41,18 @@ export interface ComputePositionOptions {
 export function computeJumpPulse(jumpPhaseRad: number): number {
   if (!Number.isFinite(jumpPhaseRad)) return 0;
   const raw = Math.abs(Math.sin(jumpPhaseRad));
-  // Ease out near apex so leaps hang cleanly before dropping back down
   return Number(Math.pow(raw, 0.72).toFixed(4));
+}
+
+export function computeLapSeconds(speedRpm: number): number {
+  const safeRpm = clamp(speedRpm, 0.5, 40);
+  return Number((60 / safeRpm).toFixed(1));
+}
+
+export function computeClosenessPct(radius: number): number {
+  // 0.8m = 100% close around ears, 4.5m = 10% distant room
+  const t = clamp((4.5 - radius) / (4.5 - 0.8), 0, 1);
+  return Math.round(10 + t * 90);
 }
 
 /**
@@ -59,7 +69,7 @@ export function computeSpatialPosition(
   const r = clamp(options.radius, 0.5, 6);
   const elev = clamp(options.elevationDepth, 0, 4);
   const jumpAmt = clamp(options.jumpAmount ?? 0, 0, 1);
-  const jumpPhase = options.jumpPhaseRad ?? phaseRad * 2.5;
+  const jumpPhase = options.jumpPhaseRad ?? phaseRad * 2.0;
   const jumpPulse = jumpAmt > 0 || options.pattern === 'jumping'
     ? computeJumpPulse(jumpPhase)
     : 0;
@@ -102,24 +112,15 @@ export function computeSpatialPosition(
       break;
     }
     case 'jumping': {
-      // Discrete ear-to-ear rhythmic corner leaps with smooth parabolic height bounce
-      const normCycles = ((jumpPhase / Math.PI) % 4 + 4) % 4;
-      const stepIdx = Math.floor(normCycles);
-      const frac = normCycles - stepIdx;
-      const smoothHop = Math.sin(frac * Math.PI);
-      const targets = [
-        { tx: -1.0, tz: -0.45 }, // Left front
-        { tx: 1.0, tz: 0.45 },   // Right rear
-        { tx: 1.0, tz: -0.55 },  // Right front
-        { tx: -1.0, tz: 0.65 },  // Left rear
-      ];
-      const curr = targets[stepIdx];
-      const next = targets[(stepIdx + 1) % 4];
-      const lerp = frac * frac * (3 - 2 * frac);
-      x = (curr.tx + (next.tx - curr.tx) * lerp) * r;
-      z = (curr.tz + (next.tz - curr.tz) * lerp) * r;
-      const effectiveJump = Math.max(0.55, jumpAmt);
-      y = (smoothHop * 2 - 0.65) * Math.max(elev, 1.4) * effectiveJump;
+      // Signature 16D "around, over and under" smooth multi-lobe peanut/clover orbit.
+      // Pinches tightly near the ears on the sides while swinging wide front & back,
+      // eliminating harsh stepped discontinuities and metallic clicks.
+      const lobe = 0.72 + 0.34 * Math.cos(phaseRad * 2);
+      const effectiveJump = Math.max(0.45, jumpAmt);
+      x = Math.sin(phaseRad) * r * (0.86 + 0.24 * Math.cos(phaseRad * 2));
+      z = -Math.cos(phaseRad) * r * lobe * 1.1;
+      // Smooth continuous over-and-under elevation leap twice per lap
+      y = Math.sin(phaseRad * 2) * Math.max(elev, 1.35) * effectiveJump;
       break;
     }
     case 'manual': {
@@ -133,12 +134,10 @@ export function computeSpatialPosition(
     }
   }
 
-  // Layer optional live jump bounce onto any other automated orbit pattern
+  // Layer optional gentle vertical bounce onto other automated patterns without clipping
   if (options.pattern !== 'jumping' && options.pattern !== 'manual' && jumpAmt > 0) {
-    const hopOffset = (jumpPulse * 1.4 - 0.45) * Math.max(0.8, elev * 0.75) * jumpAmt;
+    const hopOffset = (jumpPulse * 1.1 - 0.35) * Math.max(0.7, elev * 0.65) * jumpAmt;
     y += hopOffset;
-    const widthBoost = 1 + jumpPulse * 0.22 * jumpAmt;
-    x = clamp(x * widthBoost, -6, 6);
   }
 
   const distance = Math.sqrt(x * x + y * y + z * z);
@@ -154,7 +153,12 @@ export function computeSpatialPosition(
     azimuthDeg,
     elevationDeg,
     distance: Number(distance.toFixed(3)),
-    jumpPulse: Number((jumpPulse * (options.pattern === 'jumping' ? Math.max(0.55, jumpAmt) : jumpAmt)).toFixed(4)),
+    jumpPulse: Number(
+      (options.pattern === 'jumping'
+        ? Math.abs(Math.sin(phaseRad * 2)) * Math.max(0.45, jumpAmt)
+        : jumpPulse * jumpAmt
+      ).toFixed(4),
+    ),
   };
 }
 
@@ -335,7 +339,9 @@ export function generateImpulseSamples(
 
   let lpL = 0;
   let lpR = 0;
-  const damp = clamp(damping, 0.05, 0.92);
+  let lpL2 = 0;
+  let lpR2 = 0;
+  const damp = clamp(damping, 0.12, 0.92);
   const tailLen = Math.max(1, length - preDelaySamples);
   const safeDecay = clamp(decay, 1.0, 5.0);
 
@@ -343,68 +349,61 @@ export function generateImpulseSamples(
     const pos = i - preDelaySamples;
     const t = pos / tailLen;
     let envelope = Math.pow(1 - t, safeDecay);
-    let modL = 1.0;
-    let modR = 1.0;
 
     switch (style) {
       case 'room': {
-        const early = pos < sr * 0.032 ? 1.25 : 0.95;
-        envelope *= early;
+        envelope *= pos < sr * 0.025 ? 1.15 : 0.92;
         break;
       }
       case 'plate': {
-        // Dense smooth silkiness with bright immediate build
-        envelope *= 0.92 + 0.08 * Math.sin(pos * 0.008);
+        // Silky diffuse plate build without periodic ringing
+        const build = Math.min(1, pos / Math.max(1, sr * 0.015));
+        envelope *= 0.6 + 0.4 * build;
         break;
       }
       case 'spring': {
-        // Subtle metallic coil bounce ripples
-        const chirp = Math.sin(t * t * 180 + pos * 0.025);
-        modL = 0.78 + 0.28 * chirp;
-        modR = 0.78 + 0.28 * Math.cos(t * t * 175 + pos * 0.023);
+        // Soft warm analog decay (no harsh high-frequency chirp ringing)
+        envelope *= 0.72 + 0.28 * Math.exp(-t * 6.0);
         break;
       }
       case 'tunnel': {
-        // Discrete rhythmic slapback reflections along the decay tail
-        const tapPeriod = Math.floor(sr * 0.095);
-        const phase = (pos % tapPeriod) / tapPeriod;
-        const echoBump = Math.exp(-phase * 7.5);
-        envelope *= 0.55 + 0.9 * echoBump;
+        // Smooth broad corridor reflection bloom (no sharp metallic slap clicks)
+        const bloom = Math.sin(t * Math.PI * 3.0) * 0.16;
+        envelope *= 0.85 + Math.max(0, bloom);
         break;
       }
       case 'shimmer': {
-        // Wide airy harmonic swell with subtle stereo drift
-        const swell = Math.min(1, t * 4.5);
-        envelope *= 0.45 + 0.65 * swell;
-        modL = 0.8 + 0.25 * Math.sin(pos * 0.0042);
-        modR = 0.8 + 0.25 * Math.cos(pos * 0.0049);
+        // Warm airy swell with gentle high-end smoothness
+        const swell = Math.min(1, t * 3.5);
+        envelope *= 0.5 + 0.5 * swell;
         break;
       }
       case 'gated': {
-        // Punchy steady energy followed by a crisp gate drop near the end
-        envelope = t < 0.78 ? 0.95 : Math.max(0, (1 - t) / 0.22) * 0.95;
+        envelope = t < 0.76 ? 0.92 : Math.max(0, (1 - t) / 0.24) * 0.92;
         break;
       }
       case 'reverse': {
-        // Rising cinematic swell peaking near the end before clean tail cut
-        envelope = t < 0.92 ? Math.pow(t / 0.92, 2.2) : (1 - t) / 0.08;
+        envelope = t < 0.9 ? Math.pow(t / 0.9, 2.1) : Math.max(0, (1 - t) / 0.1);
         break;
       }
       case 'hall':
       default: {
-        const early = pos < sr * 0.045 ? 1.15 : 1.0;
-        envelope *= early;
+        const build = Math.min(1, pos / Math.max(1, sr * 0.03));
+        envelope *= 0.65 + 0.35 * build;
         break;
       }
     }
 
-    const rawL = (rand() * 2 - 1) * envelope * modL;
-    const rawR = (rand() * 2 - 1) * envelope * modR;
-    const dampCoeff = style === 'plate' || style === 'shimmer' ? damp * 0.55 : damp * t;
-    lpL = lpL + (1 - clamp(dampCoeff, 0, 0.94)) * (rawL - lpL);
-    lpR = lpR + (1 - clamp(dampCoeff, 0, 0.94)) * (rawR - lpR);
-    left[i] = lpL * 0.65;
-    right[i] = lpR * 0.65;
+    const rawL = (rand() * 2 - 1) * envelope;
+    const rawR = (rand() * 2 - 1) * envelope;
+    // Two-stage gentle lowpass smoothing removes harsh metallic fizz & stringy ringing
+    const alpha = clamp(1 - (damp * (0.45 + 0.45 * t)), 0.08, 0.72);
+    lpL = lpL + alpha * (rawL - lpL);
+    lpR = lpR + alpha * (rawR - lpR);
+    lpL2 = lpL2 + alpha * (lpL - lpL2);
+    lpR2 = lpR2 + alpha * (lpR - lpR2);
+    left[i] = lpL2 * 0.62;
+    right[i] = lpR2 * 0.62;
   }
 
   return { left, right };

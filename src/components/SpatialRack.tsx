@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ArrowLeftRight, Download, RotateCcw } from 'lucide-react';
 import { EQ_BANDS, REVERB_CATEGORIES, REVERB_SPACES, SPATIAL_PATTERNS } from '../audio/constants';
+import { computeClosenessPct, computeLapSeconds } from '../audio/spatialMath';
 import type { EqBandId, EqGains, ReverbCategory, ReverbSpace, SpatialPattern, SpatialSettings } from '../types/audio';
 
 interface SpatialRackProps {
@@ -164,25 +165,29 @@ export function SpatialRack({
         <div className="grid grid-cols-2 gap-x-4 gap-y-2.5">
           <FaderRow
             id="fader-speed"
-            label="Speed"
-            valueLabel={`${spatial.speedRpm.toFixed(1)} RPM`}
+            label="Lap Speed"
+            valueLabel={`${computeLapSeconds(spatial.speedRpm).toFixed(1)}s lap`}
             value={spatial.speedRpm}
-            min={0.5}
-            max={16}
+            min={1}
+            max={30}
             step={0.5}
             disabled={!spatial.enabled || spatial.pattern === 'manual'}
             onChange={(v) => onUpdateSpatial({ speedRpm: v })}
           />
           <FaderRow
             id="fader-radius"
-            label="Depth"
-            valueLabel={`${spatial.radius.toFixed(1)} m`}
-            value={spatial.radius}
-            min={0.8}
-            max={4.5}
-            step={0.1}
+            label="Closeness"
+            valueLabel={`${computeClosenessPct(spatial.radius)}%`}
+            value={computeClosenessPct(spatial.radius)}
+            min={10}
+            max={100}
+            step={1}
             disabled={!spatial.enabled}
-            onChange={(v) => onUpdateSpatial({ radius: v })}
+            onChange={(pct) => {
+              const t = (pct - 10) / 90;
+              const radius = Number((4.5 - t * (4.5 - 0.8)).toFixed(2));
+              onUpdateSpatial({ radius });
+            }}
           />
           <FaderRow
             id="fader-elev"

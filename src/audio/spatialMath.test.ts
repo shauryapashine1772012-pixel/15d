@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {
   buildWavBuffer,
   clamp,
+  computeClosenessPct,
   computeJumpPulse,
+  computeLapSeconds,
   computeOrbitTrail,
   computePinnaCutoffHz,
   computeSpatialPosition,
@@ -154,24 +156,42 @@ test('computeJumpPulse stays normalized in [0, 1] and peaks at half-PI', () => {
   assert.ok(computeJumpPulse(Math.PI / 4) > 0.7);
 });
 
-test('computeSpatialPosition jumping pattern alternates ears with vertical leaps', () => {
-  const step0 = computeSpatialPosition(0, {
+test('computeSpatialPosition jumping pattern weaves around, over, and under smoothly', () => {
+  const over = computeSpatialPosition(Math.PI * 0.25, {
     pattern: 'jumping',
-    radius: 3,
-    elevationDepth: 2.5,
+    radius: 1.05,
+    elevationDepth: 1.8,
     jumpAmount: 0.9,
-    jumpPhaseRad: Math.PI * 0.5,
   });
-  const step1 = computeSpatialPosition(0, {
+  const under = computeSpatialPosition(Math.PI * 0.75, {
     pattern: 'jumping',
-    radius: 3,
-    elevationDepth: 2.5,
+    radius: 1.05,
+    elevationDepth: 1.8,
     jumpAmount: 0.9,
-    jumpPhaseRad: Math.PI * 1.5,
   });
-  assert.ok(step0.y > 1.5, 'Expected elevated leap at apex');
-  assert.ok(Math.sign(step0.x) !== Math.sign(step1.x) || Math.abs(step0.x - step1.x) > 1);
-  assert.ok((step0.jumpPulse ?? 0) > 0.8);
+  const rightSide = computeSpatialPosition(Math.PI * 0.5, {
+    pattern: 'jumping',
+    radius: 1.05,
+    elevationDepth: 1.8,
+    jumpAmount: 0.9,
+  });
+  const leftSide = computeSpatialPosition(Math.PI * 1.5, {
+    pattern: 'jumping',
+    radius: 1.05,
+    elevationDepth: 1.8,
+    jumpAmount: 0.9,
+  });
+  assert.ok(over.y > 1.0, 'Expected overhead peak');
+  assert.ok(under.y < -1.0, 'Expected under-listener dip');
+  assert.ok(rightSide.x > 0 && leftSide.x < 0, 'Expected full L/R ear weave');
+  assert.ok((over.jumpPulse ?? 0) > 0.7);
+});
+
+test('computeLapSeconds and computeClosenessPct format intuitive 16D readouts', () => {
+  assert.equal(computeLapSeconds(19.4), 3.1);
+  assert.equal(computeLapSeconds(6), 10);
+  assert.equal(computeClosenessPct(0.8), 100);
+  assert.equal(computeClosenessPct(4.5), 10);
 });
 
 test('jumpAmount layers vertical hop onto non-jumping patterns', () => {
