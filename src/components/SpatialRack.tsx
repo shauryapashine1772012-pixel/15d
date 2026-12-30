@@ -1,38 +1,52 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
+  Bluetooth,
+  Cable,
+  Check,
+  Copy,
   Download,
   Gauge,
   Headphones,
-  Mic,
-  MonitorSpeaker,
   Orbit,
-  Radio,
+  RefreshCw,
   RotateCcw,
   RotateCw,
   ShieldCheck,
   Sliders,
   Sparkles,
-  Square,
+  Terminal,
+  Volume2,
 } from 'lucide-react';
+import {
+  ADB_GRANT_PERMISSIONS,
+  ANDROID_PACKAGE_ID,
+  MANIFEST_ONLY_PERMISSIONS,
+  buildAdbBatteryExemptCommand,
+  buildAdbGrantCommand,
+  buildAdbVerifyCommand,
+  buildAllAdbCommands,
+} from '../audio/adbPermissions';
 import { EQ_BANDS, REVERB_CATEGORIES, REVERB_SPACES, SPATIAL_PATTERNS } from '../audio/constants';
+import { OUTPUT_PROFILES, formatBalanceLabel, getOutputProfileSpec } from '../audio/outputProfiles';
 import { computeClosenessPct, computeLapSeconds } from '../audio/spatialMath';
 import type {
+  AudioOutputSettings,
   EqBandId,
   EqGains,
-  LiveInputSnapshot,
+  OutputProfileId,
   ReverbCategory,
   ReverbSpace,
   SpatialPattern,
   SpatialSettings,
 } from '../types/audio';
 
-export type StudioTab = 'spatial' | 'eq' | 'reverb' | 'live';
+export type StudioTab = 'spatial' | 'eq' | 'reverb' | 'output' | 'adb';
 
 interface SpatialRackProps {
   spatial: SpatialSettings;
   eq: EqGains;
-  live: LiveInputSnapshot;
+  output: AudioOutputSettings;
   isExporting: boolean;
   activeTab?: StudioTab;
   onTabChange?: (tab: StudioTab) => void;
@@ -41,12 +55,11 @@ interface SpatialRackProps {
   onApplyEqCurve: (gains: EqGains) => void;
   onResetEq: () => void;
   onResetSpatial: () => void;
+  onUpdateOutput: (patch: Partial<AudioOutputSettings>) => void;
+  onTestChannel: (channel: 'left' | 'right' | 'both') => void;
+  onSelectSinkDevice: (deviceId: string) => void;
   onExportWav: () => void;
-  onStartLiveMic: () => void;
-  onStartLiveTab: () => void;
-  onStopLive: () => void;
-  onLiveInputGainChange: (gain: number) => void;
-  onToggleEchoGuard: () => void;
+  onNotify?: (message: string, tone?: 'info' | 'error') => void;
 }
 
 const EQ_CURVES: Array<{ id: string; label: string; gains: EqGains }> = [
@@ -149,7 +162,7 @@ function DottedSlider({
 export function SpatialRack({
   spatial,
   eq,
-  live,
+  output,
   isExporting,
   activeTab: controlledTab,
   onTabChange,
@@ -158,15 +171,68 @@ export function SpatialRack({
   onApplyEqCurve,
   onResetEq,
   onResetSpatial,
+  onUpdateOutput,
+  onTestChannel,
+  onSelectSinkDevice,
   onExportWav,
-  onStartLiveMic,
-  onStartLiveTab,
-  onStopLive,
-  onLiveInputGainChange,
-  onToggleEchoGuard,
+  onNotify,
 }: SpatialRackProps) {
   const [internalTab, setInternalTab] = useState<StudioTab>('spatial');
   const [reverbCategory, setReverbCategory] = useState<'All' | ReverbCategory>('All');
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [outputDevices, setOutputDevices] = useState<MediaDeviceInfo[]>([]);
+  const [selectedDeviceId, setSelectedDeviceId] = useState<string>('default');
+  const [canSwitchSink, setCanSwitchSink] = useState<boolean>(true);
+  const [testingChannel, setTestingChannel] = useState<'left' | 'right' | 'both' | null>(null);
+
+  const activeProfileSpec = getOutputProfileSpec(output.profile);
+
+  const refreshDevices = useCallback(async () => {
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices ||
+      typeof navigator.mediaDevices.enumerateDevices !== 'function'
+    ) {
+      setCanSwitchSink(false);
+      return;
+    }
+    try {
+      const list = await navigator.mediaDevices.enumerateDevices();
+      const outs = list.filter((d) => d.kind === 'audiooutput');
+      setOutputDevices(outs);
+      setCanSwitchSink(
+        typeof (window.AudioContext?.prototype as { setSinkId?: unknown } | undefined)?.setSinkId ===
+          'function',
+      );
+    } catch {
+      setOutputDevices([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshDevices();
+  }, [refreshDevices]);
+
+  const handleRunTest = (channel: 'left' | 'right' | 'both') => {
+    setTestingChannel(channel);
+    onTestChannel(channel);
+    window.setTimeout(() => {
+      setTestingChannel((prev) => (prev === channel ? null : prev));
+    }, 650);
+  };
+
+  const handleCopy = async (key: string, text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      onNotify?.(`Copied ${label}`);
+      window.setTimeout(() => {
+        setCopiedKey((prev) => (prev === key ? null : prev));
+      }, 1800);
+    } catch {
+      onNotify?.('Copy blocked — select and copy the command manually.', 'error');
+    }
+  };
 
   const activeTab = controlledTab ?? internalTab;
   const setTab = (tab: StudioTab) => {
@@ -240,18 +306,19 @@ export function SpatialRack({
         </button>
       </div>
 
-      {/* Clean Underline Tabs: 8D/16D | Equalizer | Reverb | Live */}
+      {/* Clean Underline Tabs: 16D | EQ | Reverb | Output | ADB */}
       <div
         role="tablist"
         aria-label="Sound Studio sections"
-        className="shrink-0 grid grid-cols-4 border-b border-[#E2E8F0] px-1.5 bg-white/60"
+        className="shrink-0 grid grid-cols-5 border-b border-[#E2E8F0] px-1 bg-white/60"
       >
         {(
           [
-            { id: 'spatial', label: '8D/16D' },
-            { id: 'eq', label: 'Equalizer' },
+            { id: 'spatial', label: '16D' },
+            { id: 'eq', label: 'EQ' },
             { id: 'reverb', label: 'Reverb' },
-            { id: 'live', label: live.source !== 'off' ? 'Live On' : 'Live' },
+            { id: 'output', label: 'Output' },
+            { id: 'adb', label: 'ADB' },
           ] as const
         ).map((tab) => {
           const active = activeTab === tab.id;
@@ -263,11 +330,7 @@ export function SpatialRack({
               aria-selected={active}
               onClick={() => setTab(tab.id)}
               className={`relative min-h-[44px] px-1.5 text-xs font-semibold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#2563EB] ${
-                active
-                  ? 'text-[#2563EB]'
-                  : tab.id === 'live' && live.source !== 'off'
-                    ? 'text-[#DC2626]'
-                    : 'text-[#64748B] hover:text-[#0F172A]'
+                active ? 'text-[#2563EB]' : 'text-[#64748B] hover:text-[#0F172A]'
               }`}
             >
               {tab.label}
@@ -676,153 +739,341 @@ export function SpatialRack({
           </div>
         )}
 
-        {activeTab === 'live' && (
-          <div className="space-y-4">
-            {/* Live Audio Input Card */}
-            <div className="rounded-3xl bg-white p-4 sm:p-5 border border-[#E2E8F0] shadow-[0_4px_22px_-12px_rgba(15,23,42,0.08)] space-y-4">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div
-                    className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${
-                      live.source !== 'off' ? 'bg-[#FEE2E2] text-[#DC2626]' : 'bg-[#EEF3FE] text-[#2563EB]'
-                    }`}
-                  >
-                    <Radio className="w-5 h-5" aria-hidden="true" />
-                  </div>
-                  <div className="min-w-0">
-                    <h3 className="font-display text-base font-semibold text-[#0F172A] leading-tight">
-                      Live 16D Stream
-                    </h3>
-                    <p className="text-xs text-[#64748B] truncate">
-                      {live.source === 'off'
-                        ? 'Route mic or browser tab audio live'
-                        : `${live.label || (live.source === 'mic' ? 'Live Mic' : 'Tab Audio')}`}
-                    </p>
-                  </div>
-                </div>
-                {live.latencyMs > 0 && (
-                  <span className="font-mono text-[11px] font-semibold tabular-nums text-[#2563EB] shrink-0">
-                    {live.latencyMs}ms
-                  </span>
-                )}
-              </div>
-
-              {/* Start / Stop Source Buttons */}
-              <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  aria-pressed={live.source === 'mic'}
-                  onClick={live.source === 'mic' ? onStopLive : onStartLiveMic}
-                  className={`min-h-[76px] p-3.5 rounded-2xl border-2 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] ${
-                    live.source === 'mic'
-                      ? 'bg-[#FEF2F2] border-[#DC2626] text-[#B91C1C]'
-                      : 'bg-[#F8FAFC] border-[#E2E8F0] hover:border-[#93C5FD] text-[#0F172A]'
-                  }`}
-                >
-                  {live.source === 'mic' ? (
-                    <Square className="w-4 h-4 mb-2 fill-current" aria-hidden="true" />
+        {activeTab === 'output' && (
+          <div className="space-y-3.5">
+            {/* Headphones / Wired Cable Earphones Output Selector */}
+            <div className="rounded-3xl bg-white p-4 sm:p-5 border border-[#E2E8F0] shadow-[0_4px_22px_-12px_rgba(15,23,42,0.08)] space-y-3.5">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-full bg-[#EEF3FE] text-[#2563EB] flex items-center justify-center shrink-0">
+                  {output.profile === 'wired' ? (
+                    <Cable className="w-5 h-5" aria-hidden="true" />
+                  ) : output.profile === 'bluetooth' ? (
+                    <Bluetooth className="w-5 h-5" aria-hidden="true" />
                   ) : (
-                    <Mic className="w-5 h-5 mb-2 text-[#2563EB]" aria-hidden="true" />
+                    <Headphones className="w-5 h-5" aria-hidden="true" />
                   )}
-                  <p className="text-xs font-semibold leading-tight">
-                    {live.source === 'mic' ? 'Stop Mic' : 'Live Mic'}
-                  </p>
-                  <p className="text-[11px] text-[#64748B] mt-0.5 leading-snug">
-                    Voice, guitar or AUX
-                  </p>
-                </button>
-
-                <button
-                  type="button"
-                  aria-pressed={live.source === 'tab'}
-                  onClick={live.source === 'tab' ? onStopLive : onStartLiveTab}
-                  className={`min-h-[76px] p-3.5 rounded-2xl border-2 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] ${
-                    live.source === 'tab'
-                      ? 'bg-[#FEF2F2] border-[#DC2626] text-[#B91C1C]'
-                      : 'bg-[#F8FAFC] border-[#E2E8F0] hover:border-[#93C5FD] text-[#0F172A]'
-                  }`}
-                >
-                  {live.source === 'tab' ? (
-                    <Square className="w-4 h-4 mb-2 fill-current" aria-hidden="true" />
-                  ) : (
-                    <MonitorSpeaker className="w-5 h-5 mb-2 text-[#2563EB]" aria-hidden="true" />
-                  )}
-                  <p className="text-xs font-semibold leading-tight">
-                    {live.source === 'tab' ? 'Stop Tab' : 'Tab Audio'}
-                  </p>
-                  <p className="text-[11px] text-[#64748B] mt-0.5 leading-snug">
-                    YouTube / Spotify tab
-                  </p>
-                </button>
-              </div>
-
-              {/* Real-Time Input Level Meter */}
-              <div className="space-y-1.5 pt-1">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-[#475569]">Live Input Level</span>
-                  <span className="font-mono font-semibold tabular-nums text-[#0F172A]">
-                    {live.source === 'off' ? 'Idle' : `${live.inputLevel}%`}
-                  </span>
                 </div>
-                <div className="h-2.5 rounded-full bg-[#E6ECFA] overflow-hidden">
-                  <div
-                    className={`h-full rounded-full transition-[width] duration-75 ${
-                      live.inputLevel > 85 ? 'bg-[#DC2626]' : 'bg-[#2563EB]'
-                    }`}
-                    style={{ width: `${live.source === 'off' ? 0 : live.inputLevel}%` }}
-                  />
+                <div className="min-w-0">
+                  <h3 className="font-display text-base font-semibold text-[#0F172A] leading-tight">
+                    Headphones &amp; Cable Earphones
+                  </h3>
+                  <p className="text-xs text-[#64748B] truncate">
+                    {activeProfileSpec.label} · {Math.round(activeProfileSpec.lookaheadSec * 1000)}ms ramp
+                  </p>
                 </div>
               </div>
 
-              {/* Input Gain Live Slider */}
-              <DottedSlider
-                id="fader-live-gain"
-                label="Input gain"
-                valueLabel={`${Math.round(live.inputGain * 100)}%`}
-                value={live.inputGain}
-                min={0.2}
-                max={2.0}
-                step={0.05}
-                onChange={onLiveInputGainChange}
-              />
+              <div className="grid grid-cols-3 gap-2" role="group" aria-label="Audio output profile">
+                {OUTPUT_PROFILES.map((prof) => {
+                  const active = output.profile === prof.id;
+                  const Icon =
+                    prof.id === 'wired'
+                      ? Cable
+                      : prof.id === 'bluetooth'
+                        ? Bluetooth
+                        : Headphones;
+                  return (
+                    <button
+                      key={prof.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() =>
+                        onUpdateOutput({ profile: prof.id as OutputProfileId })
+                      }
+                      className={`p-2.5 rounded-2xl border-2 text-left transition-all min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] ${
+                        active
+                          ? 'bg-[#EEF3FE] border-[#2563EB] text-[#2563EB]'
+                          : 'bg-[#F8FAFC] border-[#E2E8F0] hover:border-[#93C5FD] text-[#334155]'
+                      }`}
+                    >
+                      <Icon className="w-4 h-4 mb-1.5" aria-hidden="true" />
+                      <p className="text-[11px] font-semibold leading-tight truncate">
+                        {prof.shortLabel}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
 
-              {/* Echo Guard Toggle (Mic feedback protection) */}
-              <div className="flex items-center justify-between gap-3 pt-2 border-t border-[#F1F5F9]">
-                <div className="flex items-center gap-2 min-w-0">
-                  <ShieldCheck className="w-4 h-4 text-[#2563EB] shrink-0" aria-hidden="true" />
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-[#0F172A]">Echo Guard</p>
-                    <p className="text-[11px] text-[#64748B] truncate">
-                      Reduces mic feedback & room hum
-                    </p>
-                  </div>
+              <p className="text-xs text-[#64748B] leading-snug">
+                {activeProfileSpec.description}
+              </p>
+
+              {/* Ultra-Clear 16D Switch */}
+              <div className="flex items-center justify-between gap-3 pt-2.5 border-t border-[#F1F5F9]">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-[#0F172A]">Ultra-Clear 16D</p>
+                  <p className="text-[11px] text-[#64748B] leading-snug">
+                    Cuts low-end mud &amp; reverb smear for crisp vocals
+                  </p>
                 </div>
                 <button
                   type="button"
                   role="switch"
-                  aria-checked={live.echoGuard}
-                  aria-label="Toggle Echo Guard feedback protection"
-                  onClick={onToggleEchoGuard}
+                  aria-checked={output.clearMode}
+                  aria-label="Toggle Ultra-Clear 16D tuning"
+                  onClick={() => onUpdateOutput({ clearMode: !output.clearMode })}
                   className={`relative w-11 h-6 rounded-full transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] ${
-                    live.echoGuard ? 'bg-[#2563EB]' : 'bg-[#CBD5E1]'
+                    output.clearMode ? 'bg-[#2563EB]' : 'bg-[#CBD5E1]'
                   }`}
                 >
                   <span
                     aria-hidden="true"
                     className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow-sm transition-transform ${
-                      live.echoGuard ? 'translate-x-5' : 'translate-x-0'
+                      output.clearMode ? 'translate-x-5' : 'translate-x-0'
                     }`}
                   />
                 </button>
               </div>
             </div>
 
-            {/* Clean Headphones Safety Note */}
-            <div className="rounded-2xl bg-[#EEF3FE] px-4 py-3 flex items-start gap-2.5 text-xs text-[#1E3A8A]">
-              <Headphones className="w-4 h-4 shrink-0 mt-0.5 text-[#2563EB]" aria-hidden="true" />
-              <p className="leading-relaxed">
-                For Live Mic, always wear headphones to prevent speaker feedback. Tab Audio works best on Chrome or Edge desktop — select any playing tab and enable <strong>Share tab audio</strong>.
+            {/* Working Cable Earphone L / R Channel Test + Balance Corrector */}
+            <div className="rounded-3xl bg-white p-4 border border-[#E2E8F0] space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Volume2 className="w-4 h-4 text-[#2563EB]" aria-hidden="true" />
+                  <h4 className="text-xs font-semibold text-[#0F172A]">
+                    Earphone L / R Check
+                  </h4>
+                </div>
+                {Math.abs(output.balance) >= 0.03 && (
+                  <button
+                    type="button"
+                    onClick={() => onUpdateOutput({ balance: 0 })}
+                    className="text-[11px] font-semibold text-[#2563EB] hover:underline"
+                  >
+                    Center
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { id: 'left', label: 'Test Left' },
+                    { id: 'both', label: 'Both' },
+                    { id: 'right', label: 'Test Right' },
+                  ] as const
+                ).map((ch) => {
+                  const active = testingChannel === ch.id;
+                  return (
+                    <button
+                      key={ch.id}
+                      type="button"
+                      onClick={() => handleRunTest(ch.id)}
+                      className={`min-h-[42px] px-2 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] ${
+                        active
+                          ? 'bg-[#2563EB] text-white border-[#2563EB]'
+                          : 'bg-[#F8FAFC] text-[#334155] border-[#E2E8F0] hover:border-[#93C5FD] hover:text-[#2563EB]'
+                      }`}
+                    >
+                      {ch.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <DottedSlider
+                id="fader-balance"
+                label="L / R cable balance"
+                valueLabel={formatBalanceLabel(output.balance)}
+                value={output.balance}
+                min={-1}
+                max={1}
+                step={0.05}
+                onChange={(v) => onUpdateOutput({ balance: v })}
+              />
+            </div>
+
+            {/* Connected Audio Output Device Picker */}
+            <div className="rounded-3xl bg-white p-4 border border-[#E2E8F0] space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[#0F172A]">Output Device</span>
+                <button
+                  type="button"
+                  onClick={() => void refreshDevices()}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2563EB] hover:underline"
+                >
+                  <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                  Refresh
+                </button>
+              </div>
+
+              {canSwitchSink && outputDevices.length > 0 ? (
+                <select
+                  aria-label="Select audio output device"
+                  value={selectedDeviceId}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    setSelectedDeviceId(id);
+                    onSelectSinkDevice(id);
+                  }}
+                  className="w-full min-h-[42px] px-3 text-xs font-medium text-[#0F172A] bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+                >
+                  {outputDevices.map((dev, idx) => (
+                    <option key={dev.deviceId || idx} value={dev.deviceId}>
+                      {dev.label || `Audio Output ${idx + 1}`}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <p className="text-[11px] text-[#64748B] leading-relaxed">
+                  Your plugged-in 3.5mm / Type-C cable earphones or Bluetooth headset are automatically used by your phone or system.
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'adb' && (
+          <div className="space-y-3.5">
+            {/* ADB Permission Overview Card */}
+            <div className="rounded-3xl bg-white p-4 sm:p-5 border border-[#E2E8F0] shadow-[0_4px_22px_-12px_rgba(15,23,42,0.08)] space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-full bg-[#EEF3FE] text-[#2563EB] flex items-center justify-center shrink-0">
+                    <Terminal className="w-5 h-5" aria-hidden="true" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="font-display text-base font-semibold text-[#0F172A] leading-tight">
+                      ADB Permissions
+                    </h3>
+                    <p className="font-mono text-[11px] text-[#64748B] truncate">
+                      {ANDROID_PACKAGE_ID}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleCopy('all', buildAllAdbCommands(), 'all ADB commands')
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 min-h-[36px] text-xs font-semibold rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white transition-colors shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+                >
+                  {copiedKey === 'all' ? (
+                    <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  {copiedKey === 'all' ? 'Copied' : 'Copy All'}
+                </button>
+              </div>
+
+              <p className="text-xs text-[#475569] leading-relaxed">
+                Android blocks apps from granting ADB permissions to themselves. Run these commands once via PC USB Debugging, Wireless Debugging, or Shizuku/LADB after installing the APK.
               </p>
+
+              {/* Individual Grant Commands */}
+              <div className="space-y-2">
+                {ADB_GRANT_PERMISSIONS.map((item) => {
+                  const cmd = buildAdbGrantCommand(item.permission);
+                  const isCopied = copiedKey === item.id;
+                  return (
+                    <div
+                      key={item.id}
+                      className="rounded-2xl bg-[#F8FAFC] border border-[#E2E8F0] p-3 space-y-2"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-[#0F172A] leading-tight">
+                            {item.label}
+                          </p>
+                          <p className="text-[11px] text-[#64748B] mt-0.5 leading-snug">
+                            {item.description}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          aria-label={`Copy ${item.label} ADB command`}
+                          onClick={() => void handleCopy(item.id, cmd, item.label)}
+                          className={`inline-flex items-center justify-center w-8 h-8 rounded-lg border transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] ${
+                            isCopied
+                              ? 'bg-[#EEF3FE] border-[#2563EB] text-[#2563EB]'
+                              : 'bg-white border-[#E2E8F0] text-[#475569] hover:border-[#93C5FD] hover:text-[#2563EB]'
+                          }`}
+                        >
+                          {isCopied ? (
+                            <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                          )}
+                        </button>
+                      </div>
+                      <code className="block font-mono text-[10.5px] leading-snug text-[#1E3A8A] bg-white border border-[#E2E8F0] rounded-xl px-2.5 py-2 overflow-x-auto whitespace-nowrap aura-scroll select-all">
+                        {cmd}
+                      </code>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Keep Audio Effects Alive (Battery Whitelist) */}
+              <div className="pt-2 border-t border-[#F1F5F9] space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[#0F172A]">
+                    Keep Alive (No Battery Kill)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleCopy(
+                        'battery',
+                        buildAdbBatteryExemptCommand(),
+                        'keep-alive command',
+                      )
+                    }
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2563EB] hover:underline whitespace-nowrap"
+                  >
+                    {copiedKey === 'battery' ? (
+                      <Check className="w-3 h-3" aria-hidden="true" />
+                    ) : (
+                      <Copy className="w-3 h-3" aria-hidden="true" />
+                    )}
+                    {copiedKey === 'battery' ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+                <code className="block font-mono text-[10.5px] leading-snug text-[#334155] bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl px-2.5 py-2 overflow-x-auto whitespace-nowrap aura-scroll select-all">
+                  {buildAdbBatteryExemptCommand()}
+                </code>
+              </div>
+
+              {/* Verify Command */}
+              <div className="pt-2 border-t border-[#F1F5F9] space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[#0F172A]">Verify Grants</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleCopy('verify', buildAdbVerifyCommand(), 'verify command')
+                    }
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2563EB] hover:underline whitespace-nowrap"
+                  >
+                    {copiedKey === 'verify' ? (
+                      <Check className="w-3 h-3" aria-hidden="true" />
+                    ) : (
+                      <Copy className="w-3 h-3" aria-hidden="true" />
+                    )}
+                    {copiedKey === 'verify' ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+                <code className="block font-mono text-[10.5px] leading-snug text-[#334155] bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl px-2.5 py-2 overflow-x-auto whitespace-nowrap aura-scroll select-all">
+                  {buildAdbVerifyCommand()}
+                </code>
+              </div>
+            </div>
+
+            {/* Manifest Info & 3-Step Tip */}
+            <div className="rounded-2xl bg-[#EEF3FE] px-4 py-3 flex items-start gap-2.5 text-xs text-[#1E3A8A]">
+              <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-[#2563EB]" aria-hidden="true" />
+              <div className="space-y-1 leading-relaxed">
+                <p>
+                  <strong>Install-time auto-granted:</strong>{' '}
+                  <span className="font-mono text-[11px]">{MANIFEST_ONLY_PERMISSIONS.join(', ')}</span>
+                </p>
+                <p>
+                  1. Enable Developer Options &amp; USB/Wireless Debugging. 2. Install the Aura 16D APK. 3. Run the copied ADB commands once.
+                </p>
+              </div>
             </div>
           </div>
         )}

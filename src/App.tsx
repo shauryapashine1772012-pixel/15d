@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Headphones, Pause, Play, Radio } from 'lucide-react';
+import { Headphones, Pause, Play } from 'lucide-react';
 import {
   BUILT_IN_PRESETS,
   BUILT_IN_TRACKS,
@@ -9,17 +9,17 @@ import {
   STORAGE_KEYS,
 } from './audio/constants';
 import { audioEngine } from './audio/engine';
+import { DEFAULT_OUTPUT, getOutputProfileSpec } from './audio/outputProfiles';
 import {
-  formatLiveErrorMessage,
   stripFileExtension,
   validateAudioFile,
   type LibraryFilter,
 } from './audio/spatialMath';
 import type {
   AppView,
+  AudioOutputSettings,
   EqBandId,
   EqGains,
-  LiveInputSnapshot,
   PlaybackSnapshot,
   RepeatMode,
   SpatialPreset,
@@ -91,6 +91,11 @@ export default function App() {
     ...readStorage<Partial<EqGains>>(STORAGE_KEYS.eq, {}),
   }));
 
+  const [output, setOutput] = useState<AudioOutputSettings>(() => ({
+    ...DEFAULT_OUTPUT,
+    ...readStorage<Partial<AudioOutputSettings>>(STORAGE_KEYS.output, {}),
+  }));
+
   const [activePresetId, setActivePresetId] = useState<string | null>(() =>
     readStorage<string | null>(STORAGE_KEYS.activePresetId, BUILT_IN_PRESETS[0].id),
   );
@@ -105,8 +110,6 @@ export default function App() {
   const [notice, setNotice] = useState<Notice | null>(null);
 
   const [playback, setPlayback] = useState<PlaybackSnapshot>(() => audioEngine.getSnapshot());
-  const [live, setLive] = useState<LiveInputSnapshot>(() => audioEngine.getLiveSnapshot());
-  const isAudioActive = playback.isPlaying || live.source !== 'off';
 
   const allPresets = useMemo(() => [...BUILT_IN_PRESETS, ...customPresets], [customPresets]);
 
@@ -136,11 +139,11 @@ export default function App() {
   useEffect(() => {
     audioEngine.updateSpatial(spatial);
     audioEngine.updateEq(eq);
+    audioEngine.updateOutput(output);
     audioEngine.setVolume(volume);
     audioEngine.loadTrack(currentTrack, false);
 
     const unsubscribe = audioEngine.subscribe(setPlayback);
-    const unsubscribeLive = audioEngine.subscribeLive(setLive);
     audioEngine.setOnEnded(() => {
       const list = tracksRef.current;
       if (list.length === 0) return;
@@ -176,7 +179,6 @@ export default function App() {
 
     return () => {
       unsubscribe();
-      unsubscribeLive();
       audioEngine.setOnEnded(() => {});
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -205,6 +207,10 @@ export default function App() {
   useEffect(() => {
     writeStorage(STORAGE_KEYS.volume, volume);
   }, [volume]);
+
+  useEffect(() => {
+    writeStorage(STORAGE_KEYS.output, output);
+  }, [output]);
 
   useEffect(() => {
     audioEngine.setMuted(muted);
@@ -437,39 +443,41 @@ export default function App() {
     }
   }, [currentTrack, isExporting, showNotice]);
 
-  const handleStartLiveMic = useCallback(async () => {
-    try {
-      await audioEngine.startLiveMic();
-      showNotice('Live Mic active in 16D — wear headphones.');
-    } catch (err) {
-      showNotice(formatLiveErrorMessage('mic', err), 'error');
-    }
-  }, [showNotice]);
-
-  const handleStartLiveTab = useCallback(async () => {
-    try {
-      await audioEngine.startLiveTab();
-      showNotice('Live Tab Audio active in 16D.');
-    } catch (err) {
-      showNotice(formatLiveErrorMessage('tab', err), 'error');
-    }
-  }, [showNotice]);
-
-  const handleStopLive = useCallback(() => {
-    audioEngine.stopLive();
-    showNotice('Live stream stopped.');
-  }, [showNotice]);
-
-  const handleLiveInputGainChange = useCallback((gain: number) => {
-    audioEngine.setLiveInputGain(gain);
+  const handleUpdateOutput = useCallback((patch: Partial<AudioOutputSettings>) => {
+    audioEngine.updateOutput(patch);
+    setOutput((prev) => ({ ...prev, ...patch }));
   }, []);
 
-  const handleToggleEchoGuard = useCallback(() => {
-    audioEngine.setLiveEchoGuard(!live.echoGuard);
-  }, [live.echoGuard]);
+  const handleTestChannel = useCallback(
+    (channel: 'left' | 'right' | 'both') => {
+      audioEngine.playChannelTest(channel);
+      const label = channel === 'left' ? 'Left ear' : channel === 'right' ? 'Right ear' : 'Both ears';
+      showNotice(`Playing test tone: ${label}`);
+    },
+    [showNotice],
+  );
+
+  const handleSelectSinkDevice = useCallback(
+    (deviceId: string) => {
+      void audioEngine
+        .setSinkDeviceId(deviceId)
+        .then((ok) => {
+          showNotice(
+            ok
+              ? 'Switched audio output device.'
+              : 'Device switching is handled by your phone or OS.',
+          );
+        })
+        .catch(() => {
+          showNotice('Could not switch output device in this browser.', 'error');
+        });
+    },
+    [showNotice],
+  );
 
   const activeReverbLabel =
     REVERB_SPACES.find((s) => s.id === spatial.reverbSpace)?.label ?? 'Concert Hall';
+  const activeOutputLabel = getOutputProfileSpec(output.profile).shortLabel;
 
   return (
     <div
@@ -579,7 +587,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => {
-                      setStudioTab('live');
+                      setStudioTab('output');
                       setActiveView('stage');
                       if (window.innerWidth < 1024) {
                         window.requestAnimationFrame(() => {
@@ -587,14 +595,10 @@ export default function App() {
                         });
                       }
                     }}
-                    className={`inline-flex items-center gap-1.5 px-4 min-h-[44px] text-xs font-semibold rounded-2xl transition-colors whitespace-nowrap ${
-                      live.source !== 'off'
-                        ? 'bg-[#FEF2F2] text-[#DC2626] border border-[#FECACA]'
-                        : 'bg-[#EEF3FE] hover:bg-[#DCE7FD] text-[#2563EB]'
-                    }`}
+                    className="inline-flex items-center gap-1.5 px-4 min-h-[44px] text-xs font-semibold rounded-2xl bg-[#EEF3FE] hover:bg-[#DCE7FD] text-[#2563EB] transition-colors whitespace-nowrap"
                   >
-                    <Radio className="w-3.5 h-3.5" aria-hidden="true" />
-                    {live.source !== 'off' ? 'Live On' : 'Live'}
+                    <Headphones className="w-3.5 h-3.5" aria-hidden="true" />
+                    {activeOutputLabel}
                   </button>
                   <button
                     type="button"
@@ -610,30 +614,26 @@ export default function App() {
               <div className="grid grid-cols-1 md:grid-cols-[1.1fr_1fr] gap-4 items-stretch">
                 <SpatialOrbitDisplay
                   spatial={spatial}
-                  isPlaying={isAudioActive}
+                  isPlaying={playback.isPlaying}
                   onToggleEnabled={() => handleUpdateSpatial({ enabled: !spatial.enabled })}
                 />
                 <div className="flex flex-col gap-3.5 min-h-0">
                   <SpatialMotionStrip
                     spatial={spatial}
                     position={playback.position}
-                    isPlaying={isAudioActive}
+                    isPlaying={playback.isPlaying}
                   />
 
                   <div className="flex-1 flex flex-col justify-between rounded-2xl bg-white px-4 py-3.5 border border-[#E2E8F0]/80 shadow-[0_4px_20px_-10px_rgba(15,23,42,0.08)] space-y-2 min-h-[118px]">
                     <div className="flex items-center justify-between text-xs">
-                      <span className="font-medium text-[#475569]">
-                        {live.source !== 'off'
-                          ? `Live ${live.source === 'mic' ? 'Mic' : 'Tab'} Spectrum`
-                          : 'Live Spectrum'}
-                      </span>
+                      <span className="font-medium text-[#475569]">Live Spectrum</span>
                       <span className="font-mono tabular-nums text-[#64748B]">
                         {playback.position.azimuthDeg}° · {spatial.speedRpm.toFixed(1)} RPM
                       </span>
                     </div>
                     <div className="flex-1 flex items-end pt-2">
                       <SpectrumBar
-                        isPlaying={isAudioActive}
+                        isPlaying={playback.isPlaying}
                         spatialEnabled={spatial.enabled}
                       />
                     </div>
@@ -649,7 +649,7 @@ export default function App() {
                 <SpatialRack
                   spatial={spatial}
                   eq={eq}
-                  live={live}
+                  output={output}
                   isExporting={isExporting}
                   activeTab={studioTab}
                   onTabChange={setStudioTab}
@@ -658,12 +658,11 @@ export default function App() {
                   onApplyEqCurve={handleApplyEqCurve}
                   onResetEq={handleResetEq}
                   onResetSpatial={handleResetSpatial}
+                  onUpdateOutput={handleUpdateOutput}
+                  onTestChannel={handleTestChannel}
+                  onSelectSinkDevice={handleSelectSinkDevice}
                   onExportWav={() => void handleExportWav()}
-                  onStartLiveMic={() => void handleStartLiveMic()}
-                  onStartLiveTab={() => void handleStartLiveTab()}
-                  onStopLive={handleStopLive}
-                  onLiveInputGainChange={handleLiveInputGainChange}
-                  onToggleEchoGuard={handleToggleEchoGuard}
+                  onNotify={showNotice}
                 />
               </div>
 
@@ -749,7 +748,7 @@ export default function App() {
               <SpatialRack
                 spatial={spatial}
                 eq={eq}
-                live={live}
+                output={output}
                 isExporting={isExporting}
                 activeTab={studioTab}
                 onTabChange={setStudioTab}
@@ -758,12 +757,11 @@ export default function App() {
                 onApplyEqCurve={handleApplyEqCurve}
                 onResetEq={handleResetEq}
                 onResetSpatial={handleResetSpatial}
+                onUpdateOutput={handleUpdateOutput}
+                onTestChannel={handleTestChannel}
+                onSelectSinkDevice={handleSelectSinkDevice}
                 onExportWav={() => void handleExportWav()}
-                onStartLiveMic={() => void handleStartLiveMic()}
-                onStartLiveTab={() => void handleStartLiveTab()}
-                onStopLive={handleStopLive}
-                onLiveInputGainChange={handleLiveInputGainChange}
-                onToggleEchoGuard={handleToggleEchoGuard}
+                onNotify={showNotice}
               />
             </div>
           </div>

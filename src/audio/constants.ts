@@ -350,4 +350,5 @@ export const STORAGE_KEYS = {
   volume: 'aura16d_volume_v1',
   activePresetId: 'aura16d_active_preset_v1',
   wallpaper: 'aura16d_wallpaper_v1',
+  output: 'aura16d_output_v1',
 } as const;

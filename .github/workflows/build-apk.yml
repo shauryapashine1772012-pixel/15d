@@ -65,6 +65,36 @@ jobs:
           npx cap add android
           npx cap sync android
 
+      - name: Declare Android Audio & ADB Permissions
+        run: |
+          node -e '
+            const fs = require("fs");
+            const p = "android/app/src/main/AndroidManifest.xml";
+            let xml = fs.readFileSync(p, "utf8");
+            if (!xml.includes("xmlns:tools=")) {
+              xml = xml.replace("<manifest ", "<manifest xmlns:tools=\"http://schemas.android.com/tools\" ");
+            }
+            const entries = [
+              { name: "android.permission.MODIFY_AUDIO_SETTINGS", tag: "<uses-permission android:name=\"android.permission.MODIFY_AUDIO_SETTINGS\" />" },
+              { name: "android.permission.FOREGROUND_SERVICE", tag: "<uses-permission android:name=\"android.permission.FOREGROUND_SERVICE\" />" },
+              { name: "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK", tag: "<uses-permission android:name=\"android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK\" />" },
+              { name: "android.permission.WAKE_LOCK", tag: "<uses-permission android:name=\"android.permission.WAKE_LOCK\" />" },
+              { name: "android.permission.RECORD_AUDIO", tag: "<uses-permission android:name=\"android.permission.RECORD_AUDIO\" />" },
+              { name: "android.permission.BLUETOOTH_CONNECT", tag: "<uses-permission android:name=\"android.permission.BLUETOOTH_CONNECT\" />" },
+              { name: "android.permission.READ_MEDIA_AUDIO", tag: "<uses-permission android:name=\"android.permission.READ_MEDIA_AUDIO\" />" },
+              { name: "android.permission.READ_EXTERNAL_STORAGE", tag: "<uses-permission android:name=\"android.permission.READ_EXTERNAL_STORAGE\" android:maxSdkVersion=\"32\" />" },
+              { name: "android.permission.POST_NOTIFICATIONS", tag: "<uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\" />" },
+              { name: "android.permission.DUMP", tag: "<uses-permission android:name=\"android.permission.DUMP\" tools:ignore=\"ProtectedPermissions\" />" },
+            ];
+            const missing = entries.filter((e) => !xml.includes(e.name)).map((e) => e.tag);
+            if (missing.length > 0) {
+              xml = xml.replace("<application", missing.map((l) => "    " + l).join("\n") + "\n\n    <application");
+              fs.writeFileSync(p, xml, "utf8");
+            }
+          '
+          echo "Declared Android permissions:"
+          grep "uses-permission" android/app/src/main/AndroidManifest.xml
+
       - name: Compile Debug APK
         working-directory: android
         run: |

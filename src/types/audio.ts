@@ -138,14 +138,13 @@ export type AppView = 'stage' | 'library' | 'presets';
 
 export type WallpaperId = 'aurora' | 'dusk' | 'ocean' | 'obsidian';
 
-export type LiveSourceType = 'off' | 'mic' | 'tab';
+export type OutputProfileId = 'wired' | 'headphones' | 'bluetooth';
 
-export interface LiveInputSnapshot {
-  source: LiveSourceType;
-  label: string;
-  inputGain: number;
-  inputLevel: number;
-  latencyMs: number;
-  echoGuard: boolean;
+export interface AudioOutputSettings {
+  profile: OutputProfileId;
+  /** Stereo L/R balance (-1 full left, 0 center, +1 full right) for uneven cable earphones. */
+  balance: number;
+  /** Ultra-clear 16D tuning: removes low-end mud, reduces reverb smear, lifts vocal clarity. */
+  clearMode: boolean;
 }
 

@@ -1,8 +1,7 @@
 import type {
+  AudioOutputSettings,
   EqBandId,
   EqGains,
-  LiveInputSnapshot,
-  LiveSourceType,
   PlaybackSnapshot,
   ReverbSpace,
   SpatialPosition,
@@ -10,10 +9,10 @@ import type {
   TrackItem,
 } from '../types/audio';
 import { DEFAULT_EQ, DEFAULT_SPATIAL, EQ_BANDS, REVERB_SPACES } from './constants';
+import { DEFAULT_OUTPUT, clampBalance, getOutputProfileSpec } from './outputProfiles';
 import {
   buildWavBuffer,
   clamp,
-  computeInputMeterPct,
   computePinnaCutoffHz,
   computeSpatialPosition,
   generateImpulseSamples,
@@ -21,18 +20,19 @@ import {
 import { synthesizeTrackBuffer } from './synthTracks';
 
 type Listener = (snapshot: PlaybackSnapshot) => void;
-type LiveListener = (snapshot: LiveInputSnapshot) => void;
 
-const ENGINE_TICK_MS = 16; // stable ~62Hz hardware-clock scheduler (independent of scroll/RAF stalls)
-const LOOKAHEAD_SEC = 0.022; // tight 22ms audio-rate ramp window: click-free + ultra-low latency
+const ENGINE_TICK_MS = 12; // ~83Hz hardware-clock scheduler for ultra-low-latency 16D tracking
 const UI_EMIT_MS = 75;
 
 export class AuraAudioEngine {
   private ctx: AudioContext | null = null;
   private source: AudioBufferSourceNode | null = null;
   private preGain: GainNode | null = null;
+  private mudHighpass: BiquadFilterNode | null = null;
   private bassShelf: BiquadFilterNode | null = null;
   private eqNodes: BiquadFilterNode[] = [];
+  private presenceLift: BiquadFilterNode | null = null;
+  private airShelf: BiquadFilterNode | null = null;
   private pinnaFilter: BiquadFilterNode | null = null;
   private panner: PannerNode | null = null;
   private dryGain: GainNode | null = null;
@@ -50,6 +50,7 @@ export class AuraAudioEngine {
   private delayFbRight: GainNode | null = null;
   private delayGain: GainNode | null = null;
   private compressor: DynamicsCompressorNode | null = null;
+  private balancePanner: StereoPannerNode | null = null;
   private masterGain: GainNode | null = null;
   private analyser: AnalyserNode | null = null;
 
@@ -72,28 +73,16 @@ export class AuraAudioEngine {
   private muted = false;
   private spatial: SpatialSettings = { ...DEFAULT_SPATIAL };
   private eq: EqGains = { ...DEFAULT_EQ };
+  private output: AudioOutputSettings = { ...DEFAULT_OUTPUT };
   private lastPosition: SpatialPosition = computeSpatialPosition(0, {
     ...DEFAULT_SPATIAL,
     jumpPhaseRad: 0,
   });
 
   private listeners = new Set<Listener>();
-  private liveListeners = new Set<LiveListener>();
   private onEndedCallback: (() => void) | null = null;
   private freqData = new Uint8Array(64);
   private waveData = new Uint8Array(128);
-
-  // Live audio input chain (Microphone / AUX or Browser Tab Audio)
-  private liveStream: MediaStream | null = null;
-  private liveNode: MediaStreamAudioSourceNode | null = null;
-  private liveGainNode: GainNode | null = null;
-  private liveAnalyser: AnalyserNode | null = null;
-  private liveTimeData = new Uint8Array(128);
-  private liveSource: LiveSourceType = 'off';
-  private liveLabel = '';
-  private liveInputGain = 1.0;
-  private liveInputLevel = 0;
-  private liveEchoGuard = true;
 
   public subscribe(listener: Listener): () => void {
     this.listeners.add(listener);
@@ -101,34 +90,6 @@ export class AuraAudioEngine {
     return () => {
       this.listeners.delete(listener);
     };
-  }
-
-  public subscribeLive(listener: LiveListener): () => void {
-    this.liveListeners.add(listener);
-    listener(this.getLiveSnapshot());
-    return () => {
-      this.liveListeners.delete(listener);
-    };
-  }
-
-  public getLiveSnapshot(): LiveInputSnapshot {
-    return {
-      source: this.liveSource,
-      label: this.liveLabel,
-      inputGain: this.liveInputGain,
-      inputLevel: this.liveInputLevel,
-      latencyMs: this.getLatencyMs(),
-      echoGuard: this.liveEchoGuard,
-    };
-  }
-
-  private emitLive(): void {
-    const snap = this.getLiveSnapshot();
-    this.liveListeners.forEach((l) => l(snap));
-  }
-
-  private isAudioActive(): boolean {
-    return this.isPlaying || this.liveSource !== 'off';
   }
 
   public setOnEnded(cb: () => void): void {
@@ -170,7 +131,7 @@ export class AuraAudioEngine {
   }
 
   public getFrequencyData(): Uint8Array {
-    if (this.analyser && this.isAudioActive()) {
+    if (this.analyser && this.isPlaying) {
       this.analyser.getByteFrequencyData(this.freqData);
     } else {
       for (let i = 0; i < this.freqData.length; i++) {
@@ -181,7 +142,7 @@ export class AuraAudioEngine {
   }
 
   public getWaveformData(): Uint8Array {
-    if (this.analyser && this.isAudioActive()) {
+    if (this.analyser && this.isPlaying) {
       this.analyser.getByteTimeDomainData(this.waveData);
     } else {
       this.waveData.fill(128);
@@ -228,6 +189,12 @@ export class AuraAudioEngine {
     const preGain = ctx.createGain();
     preGain.gain.value = 0.68;
 
+    // Clean sub-rumble highpass prevents muddy boom and compressor pumping on earphones
+    const mudHighpass = ctx.createBiquadFilter();
+    mudHighpass.type = 'highpass';
+    mudHighpass.frequency.value = getOutputProfileSpec(this.output.profile).highpassHz;
+    mudHighpass.Q.value = 0.707;
+
     // Gentle low-end bass shelf
     const bassShelf = ctx.createBiquadFilter();
     bassShelf.type = 'lowshelf';
@@ -244,20 +211,31 @@ export class AuraAudioEngine {
       return node;
     });
 
+    // Dedicated output-profile clarity stage (never mutates user EQ sliders)
+    const presenceLift = ctx.createBiquadFilter();
+    presenceLift.type = 'peaking';
+    presenceLift.frequency.value = 3200;
+    presenceLift.Q.value = 0.85;
+    presenceLift.gain.value = 0;
+
+    const airShelf = ctx.createBiquadFilter();
+    airShelf.type = 'highshelf';
+    airShelf.frequency.value = 11000;
+    airShelf.gain.value = 0;
+
     // Dynamic Pinna shadowing filter (smoothly dulls highs behind listener's head)
     const pinnaFilter = ctx.createBiquadFilter();
     pinnaFilter.type = 'lowpass';
-    pinnaFilter.frequency.value = 18500;
-    pinnaFilter.Q.value = 0.62;
+    pinnaFilter.frequency.value = 19000;
+    pinnaFilter.Q.value = 0.58;
 
     // Pure HRTF 3D Spatial Panner (front / back / overhead / under)
-    // Gentle inverse rolloff keeps close 16D orbits punchy without volume pumping
     const panner = ctx.createPanner();
     panner.panningModel = 'HRTF';
     panner.distanceModel = 'inverse';
-    panner.refDistance = 1.25;
+    panner.refDistance = getOutputProfileSpec(this.output.profile).refDistance;
     panner.maxDistance = 18;
-    panner.rolloffFactor = 0.48;
+    panner.rolloffFactor = 0.45;
     panner.coneInnerAngle = 360;
     panner.coneOuterAngle = 360;
     panner.coneOuterGain = 1;
@@ -309,31 +287,38 @@ export class AuraAudioEngine {
     delayPanRight.pan.value = 0.78;
     const delayGain = ctx.createGain();
 
-    // Transparent soft master limiter
+    // Transparent open master limiter (zero pumping, crystal clear dynamics)
     const compressor = ctx.createDynamicsCompressor();
-    compressor.threshold.value = -6;
-    compressor.knee.value = 24;
-    compressor.ratio.value = 2.5;
-    compressor.attack.value = 0.01;
-    compressor.release.value = 0.18;
+    compressor.threshold.value = -4;
+    compressor.knee.value = 20;
+    compressor.ratio.value = 2.0;
+    compressor.attack.value = 0.006;
+    compressor.release.value = 0.14;
+
+    // Dedicated L/R earphone cable balance corrector
+    const balancePanner = ctx.createStereoPanner();
+    balancePanner.pan.value = clampBalance(this.output.balance);
 
     const masterGain = ctx.createGain();
     masterGain.gain.value = this.muted ? 0 : this.volume;
 
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 256;
-    analyser.smoothingTimeConstant = 0.76;
+    analyser.smoothingTimeConstant = 0.72;
     this.freqData = new Uint8Array(analyser.frequencyBinCount);
     this.waveData = new Uint8Array(analyser.fftSize);
 
-    // Connect clean zero-comb-filter graph
-    preGain.connect(bassShelf);
+    // Connect ultra-clear zero-comb-filter graph
+    preGain.connect(mudHighpass);
+    mudHighpass.connect(bassShelf);
     let tail: AudioNode = bassShelf;
     for (const eqNode of eqNodes) {
       tail.connect(eqNode);
       tail = eqNode;
     }
-    tail.connect(pinnaFilter);
+    tail.connect(presenceLift);
+    presenceLift.connect(airShelf);
+    airShelf.connect(pinnaFilter);
 
     pinnaFilter.connect(panner);
     panner.connect(dryGain);
@@ -363,13 +348,17 @@ export class AuraAudioEngine {
     delayPanRight.connect(delayGain);
     delayGain.connect(compressor);
 
-    compressor.connect(masterGain);
+    compressor.connect(balancePanner);
+    balancePanner.connect(masterGain);
     masterGain.connect(analyser);
     analyser.connect(ctx.destination);
 
     this.preGain = preGain;
+    this.mudHighpass = mudHighpass;
     this.bassShelf = bassShelf;
     this.eqNodes = eqNodes;
+    this.presenceLift = presenceLift;
+    this.airShelf = airShelf;
     this.pinnaFilter = pinnaFilter;
     this.panner = panner;
     this.dryGain = dryGain;
@@ -387,9 +376,11 @@ export class AuraAudioEngine {
     this.delayFbRight = delayFbRight;
     this.delayGain = delayGain;
     this.compressor = compressor;
+    this.balancePanner = balancePanner;
     this.masterGain = masterGain;
     this.analyser = analyser;
 
+    this.applyOutputProfileNodes();
     this.applyReverbImpulse(this.spatial.reverbSpace, true);
     this.applyMixNodes(false);
     this.schedulePannerPosition(this.lastPosition, true);
@@ -441,7 +432,36 @@ export class AuraAudioEngine {
 
   private getTargetReverbGain(): number {
     if (!this.spatial.enabled) return 0;
-    return clamp(this.spatial.reverbMix, 0, 0.85) * 0.56;
+    const spec = getOutputProfileSpec(this.output.profile);
+    const clearScale = this.output.clearMode ? 0.78 : 1.0;
+    return clamp(this.spatial.reverbMix, 0, 0.85) * 0.54 * spec.reverbScale * clearScale;
+  }
+
+  private applyOutputProfileNodes(): void {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const spec = getOutputProfileSpec(this.output.profile);
+    const clarityBoost = this.output.clearMode ? 1.0 : 0;
+
+    if (this.mudHighpass) {
+      this.mudHighpass.frequency.setTargetAtTime(
+        this.output.clearMode ? spec.highpassHz + 8 : spec.highpassHz,
+        now,
+        0.015,
+      );
+    }
+    if (this.presenceLift) {
+      this.presenceLift.gain.setTargetAtTime(spec.presenceDb + clarityBoost, now, 0.015);
+    }
+    if (this.airShelf) {
+      this.airShelf.gain.setTargetAtTime(spec.airDb + clarityBoost * 0.6, now, 0.015);
+    }
+    if (this.panner) {
+      this.panner.refDistance = spec.refDistance;
+    }
+    if (this.balancePanner) {
+      this.balancePanner.pan.setTargetAtTime(clampBalance(this.output.balance), now, 0.008);
+    }
   }
 
   private applyReverbImpulse(space: ReverbSpace, immediate = false): void {
@@ -509,14 +529,15 @@ export class AuraAudioEngine {
     if (this.spatial.enabled) {
       const wet = clamp(this.spatial.reverbMix, 0, 0.85);
       const echo = clamp(this.spatial.echoMix, 0, 0.45);
-      this.dryGain.gain.setTargetAtTime(0.94 - wet * 0.2, now, 0.01);
+      const targetWet = this.getTargetReverbGain();
+      this.dryGain.gain.setTargetAtTime(0.96 - wet * 0.16, now, 0.008);
       if (!skipReverbRamp) {
-        activeGain.gain.setTargetAtTime(wet * 0.56, now, 0.01);
-        idleGain.gain.setTargetAtTime(0, now, 0.01);
+        activeGain.gain.setTargetAtTime(targetWet, now, 0.008);
+        idleGain.gain.setTargetAtTime(0, now, 0.008);
       }
-      this.delaySendGain.gain.setTargetAtTime(echo > 0.005 ? 1 : 0, now, 0.008);
-      this.delayGain.gain.setTargetAtTime(echo * 0.48, now, 0.01);
-      this.bassShelf.gain.setTargetAtTime(clamp(this.spatial.bassBoost, 0, 12), now, 0.012);
+      this.delaySendGain.gain.setTargetAtTime(echo > 0.005 ? 1 : 0, now, 0.006);
+      this.delayGain.gain.setTargetAtTime(echo * (this.output.clearMode ? 0.36 : 0.46), now, 0.008);
+      this.bassShelf.gain.setTargetAtTime(clamp(this.spatial.bassBoost, 0, 12), now, 0.01);
     } else {
       this.dryGain.gain.setTargetAtTime(1, now, 0.01);
       if (!skipReverbRamp) {
@@ -549,8 +570,9 @@ export class AuraAudioEngine {
         this.panner.positionY.setValueAtTime(target.y, now);
         this.panner.positionZ.setValueAtTime(target.z, now);
       } else {
-        // Linear ramp to lookahead target eliminates exponential step jitter & keeps motion silky smooth
-        const end = now + LOOKAHEAD_SEC;
+        // Ultra-tight linear lookahead ramp tuned per output device (10ms wired earphones)
+        const spec = getOutputProfileSpec(this.output.profile);
+        const end = now + spec.lookaheadSec;
         this.panner.positionX.linearRampToValueAtTime(target.x, end);
         this.panner.positionY.linearRampToValueAtTime(target.y, end);
         this.panner.positionZ.linearRampToValueAtTime(target.z, end);
@@ -560,13 +582,15 @@ export class AuraAudioEngine {
     }
 
     if (this.pinnaFilter) {
+      const spec = getOutputProfileSpec(this.output.profile);
+      const clearPinna = this.output.clearMode ? spec.pinnaScale * 0.78 : spec.pinnaScale;
       const cutoff = this.spatial.enabled
-        ? computePinnaCutoffHz(target.z, Math.max(0.8, this.spatial.radius), immersion * 0.72)
+        ? computePinnaCutoffHz(target.z, Math.max(0.8, this.spatial.radius), immersion * clearPinna)
         : 19500;
       if (immediate) {
         this.pinnaFilter.frequency.setValueAtTime(cutoff, now);
       } else {
-        this.pinnaFilter.frequency.linearRampToValueAtTime(cutoff, now + LOOKAHEAD_SEC);
+        this.pinnaFilter.frequency.linearRampToValueAtTime(cutoff, now + spec.lookaheadSec);
       }
     }
   }
@@ -610,9 +634,6 @@ export class AuraAudioEngine {
 
   public play(): void {
     if (!this.activeTrack) return;
-    if (this.liveSource !== 'off') {
-      this.stopLive();
-    }
     const ctx = this.ensureContext();
 
     if (!this.activeBuffer) {
@@ -646,9 +667,7 @@ export class AuraAudioEngine {
         this.isPlaying = false;
         this.pausedOffset = 0;
         this.source = null;
-        if (!this.isAudioActive()) {
-          this.stopLoop();
-        }
+        this.stopLoop();
         this.emit();
         if (this.onEndedCallback) {
           this.onEndedCallback();
@@ -667,171 +686,8 @@ export class AuraAudioEngine {
     this.pausedOffset = this.getCurrentTime();
     this.isPlaying = false;
     this.stopSourceOnly();
-    if (!this.isAudioActive()) {
-      this.stopLoop();
-    }
+    this.stopLoop();
     this.emit();
-  }
-
-  private attachLiveStream(
-    ctx: AudioContext,
-    stream: MediaStream,
-    sourceType: 'mic' | 'tab',
-    label: string,
-  ): void {
-    this.stopLive();
-    if (this.isPlaying) {
-      this.pause();
-    }
-    if (!this.preGain) return;
-
-    const liveNode = ctx.createMediaStreamSource(stream);
-    const liveGain = ctx.createGain();
-    liveGain.gain.value = this.liveInputGain;
-    const liveAnalyser = ctx.createAnalyser();
-    liveAnalyser.fftSize = 256;
-    liveAnalyser.smoothingTimeConstant = 0.68;
-
-    liveNode.connect(liveGain);
-    liveGain.connect(liveAnalyser);
-    liveGain.connect(this.preGain);
-
-    this.liveStream = stream;
-    this.liveNode = liveNode;
-    this.liveGainNode = liveGain;
-    this.liveAnalyser = liveAnalyser;
-    this.liveTimeData = new Uint8Array(liveAnalyser.fftSize);
-    this.liveSource = sourceType;
-    this.liveLabel = label;
-    this.liveInputLevel = 0;
-
-    stream.getAudioTracks().forEach((track) => {
-      track.addEventListener('ended', () => {
-        if (this.liveStream === stream) {
-          this.stopLive();
-        }
-      });
-    });
-
-    this.startLoop();
-    this.emit();
-    this.emitLive();
-  }
-
-  public async startLiveMic(): Promise<void> {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      const err = new Error('getUserMedia not supported');
-      err.name = 'NotSupportedError';
-      throw err;
-    }
-    const ctx = this.ensureContext();
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        echoCancellation: this.liveEchoGuard,
-        noiseSuppression: this.liveEchoGuard,
-        autoGainControl: false,
-      },
-      video: false,
-    });
-    const audioTrack = stream.getAudioTracks()[0];
-    const label = audioTrack?.label?.trim() || 'Live Microphone';
-    this.attachLiveStream(ctx, stream, 'mic', label);
-  }
-
-  public async startLiveTab(): Promise<void> {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
-      const err = new Error('getDisplayMedia not supported');
-      err.name = 'NotSupportedError';
-      throw err;
-    }
-    const ctx = this.ensureContext();
-    const stream = await navigator.mediaDevices.getDisplayMedia({
-      video: true,
-      audio: {
-        echoCancellation: false,
-        noiseSuppression: false,
-        autoGainControl: false,
-      },
-    });
-    const audioTracks = stream.getAudioTracks();
-    if (audioTracks.length === 0) {
-      stream.getTracks().forEach((t) => t.stop());
-      throw new Error('No audio track shared. Select a tab and enable "Share tab audio".');
-    }
-    // Discard video immediately since Aura only processes live spatial audio
-    stream.getVideoTracks().forEach((v) => v.stop());
-    const label = audioTracks[0]?.label?.trim() || 'Live Tab Audio';
-    this.attachLiveStream(ctx, stream, 'tab', label);
-  }
-
-  public stopLive(): void {
-    if (this.liveNode) {
-      try {
-        this.liveNode.disconnect();
-      } catch {
-        // Ignore disconnect error
-      }
-      this.liveNode = null;
-    }
-    if (this.liveGainNode) {
-      try {
-        this.liveGainNode.disconnect();
-      } catch {
-        // Ignore disconnect error
-      }
-      this.liveGainNode = null;
-    }
-    if (this.liveAnalyser) {
-      try {
-        this.liveAnalyser.disconnect();
-      } catch {
-        // Ignore disconnect error
-      }
-      this.liveAnalyser = null;
-    }
-    if (this.liveStream) {
-      this.liveStream.getTracks().forEach((t) => {
-        try {
-          t.stop();
-        } catch {
-          // Already stopped
-        }
-      });
-      this.liveStream = null;
-    }
-    this.liveSource = 'off';
-    this.liveLabel = '';
-    this.liveInputLevel = 0;
-    if (!this.isAudioActive()) {
-      this.stopLoop();
-    }
-    this.emit();
-    this.emitLive();
-  }
-
-  public setLiveInputGain(gain: number): void {
-    this.liveInputGain = clamp(gain, 0.2, 2.0);
-    if (this.ctx && this.liveGainNode) {
-      this.liveGainNode.gain.setTargetAtTime(this.liveInputGain, this.ctx.currentTime, 0.01);
-    }
-    this.emitLive();
-  }
-
-  public setLiveEchoGuard(enabled: boolean): void {
-    this.liveEchoGuard = enabled;
-    if (this.liveSource === 'mic' && this.liveStream) {
-      const track = this.liveStream.getAudioTracks()[0];
-      if (track && typeof track.applyConstraints === 'function') {
-        void track.applyConstraints({
-          echoCancellation: enabled,
-          noiseSuppression: enabled,
-          autoGainControl: false,
-        }).catch(() => {
-          // Some mobile devices disallow live constraint updates
-        });
-      }
-    }
-    this.emitLive();
   }
 
   public togglePlay(): void {
@@ -921,6 +777,70 @@ export class AuraAudioEngine {
     });
   }
 
+  public getOutputSettings(): AudioOutputSettings {
+    return this.output;
+  }
+
+  public updateOutput(patch: Partial<AudioOutputSettings>): void {
+    this.output = {
+      ...this.output,
+      ...patch,
+      balance: patch.balance !== undefined ? clampBalance(patch.balance) : this.output.balance,
+    };
+    this.applyOutputProfileNodes();
+    this.applyMixNodes(false);
+    this.schedulePannerPosition(this.lastPosition, false);
+  }
+
+  /**
+   * Plays a clean synthesized stereo chime strictly to the Left ear, Right ear, or Both
+   * so users can physically verify wired cable earphone / headphone wiring & balance.
+   */
+  public playChannelTest(channel: 'left' | 'right' | 'both'): void {
+    const ctx = this.ensureContext();
+    if (!this.masterGain) return;
+    const now = ctx.currentTime;
+    const panner = ctx.createStereoPanner();
+    panner.pan.value = channel === 'left' ? -1 : channel === 'right' ? 1 : 0;
+    panner.connect(this.masterGain);
+
+    const freqs = channel === 'left' ? [523.25, 659.25] : channel === 'right' ? [587.33, 783.99] : [440, 554.37, 659.25];
+    freqs.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now);
+
+      const start = now + idx * 0.09;
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.linearRampToValueAtTime(0.22, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.42);
+
+      osc.connect(gain);
+      gain.connect(panner);
+      osc.start(start);
+      osc.stop(start + 0.46);
+    });
+
+    window.setTimeout(() => {
+      try {
+        panner.disconnect();
+      } catch {
+        // Ignore cleanup error
+      }
+    }, 900);
+  }
+
+  public async setSinkDeviceId(deviceId: string): Promise<boolean> {
+    const ctx = this.ensureContext();
+    const sinkCtx = ctx as AudioContext & { setSinkId?: (id: string) => Promise<void> };
+    if (typeof sinkCtx.setSinkId !== 'function') {
+      return false;
+    }
+    await sinkCtx.setSinkId(deviceId);
+    return true;
+  }
+
   private stopSourceOnly(): void {
     if (this.source) {
       const prev = this.source;
@@ -935,18 +855,6 @@ export class AuraAudioEngine {
     }
   }
 
-  private sampleLiveLevel(): number {
-    if (!this.liveAnalyser || this.liveSource === 'off') return 0;
-    this.liveAnalyser.getByteTimeDomainData(this.liveTimeData);
-    let sumSq = 0;
-    for (let i = 0; i < this.liveTimeData.length; i++) {
-      const n = (this.liveTimeData[i] - 128) / 128;
-      sumSq += n * n;
-    }
-    const rms = Math.sqrt(sumSq / this.liveTimeData.length);
-    return computeInputMeterPct(rms);
-  }
-
   private startLoop(): void {
     this.stopLoop();
     if (!this.ctx) return;
@@ -954,7 +862,7 @@ export class AuraAudioEngine {
     this.lastEmitMs = performance.now();
 
     const step = () => {
-      if (!this.isAudioActive() || !this.ctx) return;
+      if (!this.isPlaying || !this.ctx) return;
       const audioNow = this.ctx.currentTime;
       const dt = Math.min(0.08, Math.max(0, audioNow - this.lastAudioClock));
       this.lastAudioClock = audioNow;
@@ -978,10 +886,6 @@ export class AuraAudioEngine {
       if (msNow - this.lastEmitMs >= UI_EMIT_MS) {
         this.lastEmitMs = msNow;
         this.emit();
-        if (this.liveSource !== 'off') {
-          this.liveInputLevel = this.sampleLiveLevel();
-          this.emitLive();
-        }
       }
     };
 
@@ -1106,7 +1010,6 @@ export class AuraAudioEngine {
   }
 
   public dispose(): void {
-    this.stopLive();
     this.pause();
     if (this.ctx) {
       void this.ctx.close();

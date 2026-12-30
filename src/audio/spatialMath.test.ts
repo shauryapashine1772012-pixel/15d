@@ -4,7 +4,6 @@ import {
   buildWavBuffer,
   clamp,
   computeClosenessPct,
-  computeInputMeterPct,
   computeJumpPulse,
   computeLapSeconds,
   computeOrbitTrail,
@@ -13,7 +12,6 @@ import {
   computeStereoPan,
   createCustomPreset,
   filterTracks,
-  formatLiveErrorMessage,
   formatTime,
   generateImpulseSamples,
   stripFileExtension,
@@ -249,24 +247,60 @@ test('computeSpatialPosition keeps close 16D orbits smooth and continuous', () =
   }
 });
 
-test('computeInputMeterPct maps RMS cleanly and clamps bounds', () => {
-  assert.equal(computeInputMeterPct(0), 0);
-  assert.equal(computeInputMeterPct(-0.2), 0);
-  assert.equal(computeInputMeterPct(Number.NaN), 0);
-  const quiet = computeInputMeterPct(0.05);
-  const mid = computeInputMeterPct(0.2);
-  assert.ok(quiet > 0 && quiet < mid, `Expected quiet (${quiet}) < mid (${mid})`);
-  assert.equal(computeInputMeterPct(0.9), 100);
-  assert.equal(computeInputMeterPct(2.5), 100);
+import {
+  ADB_GRANT_PERMISSIONS,
+  ANDROID_PACKAGE_ID,
+  MANIFEST_ONLY_PERMISSIONS,
+  buildAdbBatteryExemptCommand,
+  buildAdbGrantCommand,
+  buildAdbVerifyCommand,
+  buildAllAdbCommands,
+} from './adbPermissions';
+
+test('adbPermissions builds valid pm grant, keep-alive, and verify commands for Aura APK', () => {
+  assert.equal(ANDROID_PACKAGE_ID, 'com.aura.spatial16d');
+  assert.ok(ADB_GRANT_PERMISSIONS.some((p) => p.permission === 'android.permission.DUMP'));
+  assert.ok(ADB_GRANT_PERMISSIONS.some((p) => p.permission === 'android.permission.RECORD_AUDIO'));
+  assert.ok(
+    ADB_GRANT_PERMISSIONS.some((p) => p.permission === 'android.permission.BLUETOOTH_CONNECT'),
+  );
+  // Normal install-time permissions must stay out of pm grant list
+  for (const normalPerm of MANIFEST_ONLY_PERMISSIONS) {
+    assert.ok(!ADB_GRANT_PERMISSIONS.some((p) => p.permission === normalPerm));
+  }
+  assert.equal(
+    buildAdbGrantCommand('android.permission.DUMP'),
+    'adb shell pm grant com.aura.spatial16d android.permission.DUMP',
+  );
+  assert.equal(
+    buildAdbBatteryExemptCommand(),
+    'adb shell dumpsys deviceidle whitelist +com.aura.spatial16d',
+  );
+  const all = buildAllAdbCommands();
+  assert.equal(all.split('\n').length, ADB_GRANT_PERMISSIONS.length + 1);
+  const verify = buildAdbVerifyCommand();
+  assert.match(verify, /dumpsys package com\.aura\.spatial16d/);
+  assert.match(verify, /DUMP/);
+  assert.match(verify, /BLUETOOTH_CONNECT/);
 });
 
-test('formatLiveErrorMessage gives friendly messages for mic and tab capture errors', () => {
-  assert.match(formatLiveErrorMessage('mic', { name: 'NotAllowedError' }), /microphone permission/i);
-  assert.match(formatLiveErrorMessage('tab', { name: 'NotAllowedError' }), /share tab audio/i);
-  assert.match(formatLiveErrorMessage('mic', { name: 'NotFoundError' }), /no microphone/i);
-  assert.match(formatLiveErrorMessage('tab', { name: 'NotFoundError' }), /no shareable/i);
-  assert.match(formatLiveErrorMessage('tab', { name: 'NotSupportedError' }), /chrome or edge/i);
-  assert.match(formatLiveErrorMessage('mic', { name: 'NotSupportedError' }), /not supported/i);
-  assert.match(formatLiveErrorMessage('mic', new Error('unknown')), /could not start live microphone/i);
-  assert.match(formatLiveErrorMessage('tab', null), /could not capture live tab audio/i);
+import {
+  OUTPUT_PROFILES,
+  clampBalance,
+  formatBalanceLabel,
+  getOutputProfileSpec,
+} from './outputProfiles';
+
+test('outputProfiles provides wired cable low-latency spec and safe balance helpers', () => {
+  assert.equal(OUTPUT_PROFILES.length, 3);
+  const wired = getOutputProfileSpec('wired');
+  const hp = getOutputProfileSpec('headphones');
+  assert.ok(wired.lookaheadSec <= hp.lookaheadSec, 'Wired cable should use tightest lookahead');
+  assert.ok(wired.reverbScale < hp.reverbScale, 'Wired cable should reduce excess reverb smear');
+  assert.equal(clampBalance(-2), -1);
+  assert.equal(clampBalance(2), 1);
+  assert.equal(clampBalance(Number.NaN), 0);
+  assert.equal(formatBalanceLabel(0), 'Center');
+  assert.equal(formatBalanceLabel(-0.45), 'L 45%');
+  assert.equal(formatBalanceLabel(0.8), 'R 80%');
 });
