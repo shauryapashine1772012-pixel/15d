@@ -7,18 +7,18 @@
 }
 
 :root {
-  color-scheme: dark;
-  --bg-canvas: #0c0c0e;
-  --bg-surface: #141418;
-  --bg-elevated: #1b1b21;
-  --border-subtle: #26262e;
-  --border-strong: #34343f;
-  --text-primary: #f4f3f0;
-  --text-secondary: #9a99a3;
-  --text-muted: #6f6e78;
-  --accent: #e09145;
-  --accent-hover: #ea9f57;
-  --accent-soft: rgba(224, 145, 69, 0.14);
+  color-scheme: light;
+  --bg-canvas: #f3f6fd;
+  --bg-surface: #ffffff;
+  --bg-soft: #eef3fe;
+  --border-subtle: #e2e8f0;
+  --border-active: #2563eb;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-soft: #e8efff;
 }
 
 html,
@@ -30,94 +30,161 @@ body,
   font-family: var(--font-sans);
 }
 
-/* Precision studio fader styling */
+/* Tactile Sound Studio sliders (Material-You bold track + vertical bar thumb) */
+input[type="range"].studio-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 28px;
+  background: transparent;
+  outline: none;
+  cursor: pointer;
+  touch-action: none;
+}
+
+input[type="range"].studio-slider::-webkit-slider-runnable-track {
+  height: 14px;
+  border-radius: 9999px;
+  background: transparent;
+}
+
+input[type="range"].studio-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  margin-top: -7px;
+  width: 6px;
+  height: 28px;
+  border-radius: 9999px;
+  background: #2563eb;
+  box-shadow: 0 0 0 3px #f3f6fd, 0 2px 6px rgba(37, 99, 235, 0.35);
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), background-color 140ms ease;
+}
+
+input[type="range"].studio-slider:hover::-webkit-slider-thumb,
+input[type="range"].studio-slider:active::-webkit-slider-thumb {
+  transform: scaleY(1.1);
+  background: #1d4ed8;
+}
+
+input[type="range"].studio-slider:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.28);
+}
+
+input[type="range"].studio-slider::-moz-range-track {
+  height: 14px;
+  border-radius: 9999px;
+  background: transparent;
+}
+
+input[type="range"].studio-slider::-moz-range-thumb {
+  width: 6px;
+  height: 28px;
+  border: none;
+  border-radius: 9999px;
+  background: #2563eb;
+  box-shadow: 0 0 0 3px #f3f6fd, 0 2px 6px rgba(37, 99, 235, 0.35);
+}
+
+/* Precision compact slider for transport seek / volume / EQ */
 input[type="range"].aura-slider {
   -webkit-appearance: none;
   appearance: none;
-  height: 4px;
-  border-radius: 9999px;
-  background: #2b2b34;
+  height: 22px;
+  background: transparent;
   outline: none;
   cursor: pointer;
+  touch-action: none;
+}
+
+input[type="range"].aura-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: transparent;
 }
 
 input[type="range"].aura-slider::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 14px;
-  height: 14px;
-  border-radius: 9999px;
-  background: #f4f3f0;
-  border: 2px solid #e09145;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
-  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), background-color 140ms ease;
-}
-
-input[type="range"].aura-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.16);
-  background: #e09145;
-}
-
-input[type="range"].aura-slider:focus-visible::-webkit-slider-thumb {
-  box-shadow: 0 0 0 4px rgba(224, 145, 69, 0.28);
-}
-
-input[type="range"].aura-slider::-moz-range-thumb {
-  width: 14px;
-  height: 14px;
-  border-radius: 9999px;
-  background: #f4f3f0;
-  border: 2px solid #e09145;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
-  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), background-color 140ms ease;
-}
-
-/* Vertical EQ sliders (cross-browser via rotated range inside container or native) */
-input[type="range"].aura-eq-slider {
-  -webkit-appearance: none;
-  appearance: none;
-  background: transparent;
-  cursor: pointer;
-}
-
-input[type="range"].aura-eq-slider::-webkit-slider-runnable-track {
-  width: 100%;
-  height: 4px;
-  border-radius: 9999px;
-  background: #2b2b34;
-}
-
-input[type="range"].aura-eq-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
   margin-top: -5px;
   width: 14px;
   height: 14px;
   border-radius: 9999px;
-  background: #f4f3f0;
-  border: 2px solid #e09145;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+  background: #2563eb;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.28);
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-input[type="range"].aura-eq-slider::-moz-range-track {
+input[type="range"].aura-slider:hover::-webkit-slider-thumb {
+  transform: scale(1.16);
+}
+
+input[type="range"].aura-slider:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.25);
+}
+
+input[type="range"].aura-slider::-moz-range-track {
   height: 4px;
   border-radius: 9999px;
-  background: #2b2b34;
+  background: transparent;
 }
 
-input[type="range"].aura-eq-slider::-moz-range-thumb {
+input[type="range"].aura-slider::-moz-range-thumb {
   width: 14px;
   height: 14px;
   border-radius: 9999px;
-  background: #f4f3f0;
-  border: 2px solid #e09145;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+  background: #2563eb;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.28);
 }
 
-/* Subtle custom scrollbars for studio panels */
+/* Soft studio EQ slider */
+input[type="range"].aura-eq-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+  height: 22px;
+  touch-action: none;
+}
+
+input[type="range"].aura-eq-slider::-webkit-slider-runnable-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 9999px;
+  background: #e2e8f0;
+}
+
+input[type="range"].aura-eq-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  margin-top: -5px;
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: #2563eb;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 1px 5px rgba(37, 99, 235, 0.35);
+}
+
+input[type="range"].aura-eq-slider::-moz-range-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: #e2e8f0;
+}
+
+input[type="range"].aura-eq-slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: #2563eb;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 1px 5px rgba(37, 99, 235, 0.35);
+}
+
+/* Quiet light studio scrollbars */
 .aura-scroll {
   scrollbar-width: thin;
-  scrollbar-color: #2b2b34 transparent;
+  scrollbar-color: #cbd5e1 transparent;
 }
 
 .aura-scroll::-webkit-scrollbar {
@@ -130,12 +197,12 @@ input[type="range"].aura-eq-slider::-moz-range-thumb {
 }
 
 .aura-scroll::-webkit-scrollbar-thumb {
-  background-color: #2b2b34;
+  background-color: #cbd5e1;
   border-radius: 9999px;
 }
 
 .aura-scroll::-webkit-scrollbar-thumb:hover {
-  background-color: #3e3e4a;
+  background-color: #94a3b8;
 }
 
 @media (prefers-reduced-motion: reduce) {

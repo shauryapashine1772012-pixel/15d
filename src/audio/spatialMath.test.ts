@@ -4,6 +4,7 @@ import {
   buildWavBuffer,
   clamp,
   computeClosenessPct,
+  computeInputMeterPct,
   computeJumpPulse,
   computeLapSeconds,
   computeOrbitTrail,
@@ -12,6 +13,7 @@ import {
   computeStereoPan,
   createCustomPreset,
   filterTracks,
+  formatLiveErrorMessage,
   formatTime,
   generateImpulseSamples,
   stripFileExtension,
@@ -223,4 +225,48 @@ test('REVERB_SPACES contains 20 unique acoustic chambers across all styles', () 
     assert.ok(ir.left.every((v) => Number.isFinite(v)));
     assert.ok(ir.right.every((v) => Number.isFinite(v)));
   }
+});
+
+test('computeSpatialPosition keeps close 16D orbits smooth and continuous', () => {
+  let prev = computeSpatialPosition(0, {
+    pattern: 'jumping',
+    radius: 0.8,
+    elevationDepth: 0,
+    jumpAmount: 0.5,
+  });
+  for (let i = 1; i <= 64; i++) {
+    const phase = (i / 64) * Math.PI * 2;
+    const pos = computeSpatialPosition(phase, {
+      pattern: 'jumping',
+      radius: 0.8,
+      elevationDepth: 0,
+      jumpAmount: 0.5,
+    });
+    const jump = Math.hypot(pos.x - prev.x, pos.y - prev.y, pos.z - prev.z);
+    assert.ok(pos.distance > 0.4, `Expected non-zero radius at phase ${phase.toFixed(2)}`);
+    assert.ok(jump < 0.35, `Expected smooth continuous curve, got step ${jump.toFixed(3)}`);
+    prev = pos;
+  }
+});
+
+test('computeInputMeterPct maps RMS cleanly and clamps bounds', () => {
+  assert.equal(computeInputMeterPct(0), 0);
+  assert.equal(computeInputMeterPct(-0.2), 0);
+  assert.equal(computeInputMeterPct(Number.NaN), 0);
+  const quiet = computeInputMeterPct(0.05);
+  const mid = computeInputMeterPct(0.2);
+  assert.ok(quiet > 0 && quiet < mid, `Expected quiet (${quiet}) < mid (${mid})`);
+  assert.equal(computeInputMeterPct(0.9), 100);
+  assert.equal(computeInputMeterPct(2.5), 100);
+});
+
+test('formatLiveErrorMessage gives friendly messages for mic and tab capture errors', () => {
+  assert.match(formatLiveErrorMessage('mic', { name: 'NotAllowedError' }), /microphone permission/i);
+  assert.match(formatLiveErrorMessage('tab', { name: 'NotAllowedError' }), /share tab audio/i);
+  assert.match(formatLiveErrorMessage('mic', { name: 'NotFoundError' }), /no microphone/i);
+  assert.match(formatLiveErrorMessage('tab', { name: 'NotFoundError' }), /no shareable/i);
+  assert.match(formatLiveErrorMessage('tab', { name: 'NotSupportedError' }), /chrome or edge/i);
+  assert.match(formatLiveErrorMessage('mic', { name: 'NotSupportedError' }), /not supported/i);
+  assert.match(formatLiveErrorMessage('mic', new Error('unknown')), /could not start live microphone/i);
+  assert.match(formatLiveErrorMessage('tab', null), /could not capture live tab audio/i);
 });

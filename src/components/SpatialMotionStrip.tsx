@@ -8,22 +8,21 @@ interface SpatialMotionStripProps {
 }
 
 /**
- * Non-interactive linear 16D motion telemetry strip (no circle or touch drag).
- * Displays live ear-to-ear stereo sweep, front/rear depth phase, and elevation lift.
+ * Clean non-interactive live spatial telemetry strip styled in Porcelain Sound Studio.
  */
 export function SpatialMotionStrip({
   spatial,
   position,
   isPlaying,
 }: SpatialMotionStripProps) {
-  const immersion = spatial.immersion ?? 0.92;
-  const pan = spatial.enabled ? computeStereoPan(position.x, spatial.radius, immersion) : 0;
-  const panPct = 50 + pan * 46; // keep marker neatly inside track bounds
+  const immersion = spatial.immersion ?? 0.95;
+  const pan = spatial.enabled ? computeStereoPan(position.x, Math.max(0.8, spatial.radius), immersion) : 0;
+  const panPct = 50 + pan * 46;
 
   const depthNorm = spatial.enabled
-    ? Math.max(-1, Math.min(1, position.z / Math.max(0.6, spatial.radius)))
+    ? Math.max(-1, Math.min(1, position.z / Math.max(0.8, spatial.radius)))
     : -0.5;
-  const depthPct = 50 + depthNorm * 46; // -1 front (left), +1 rear (right)
+  const depthPct = 50 + depthNorm * 46;
 
   const elevMax = Math.max(1, spatial.elevationDepth);
   const elevNorm = spatial.enabled ? Math.max(-1, Math.min(1, position.y / elevMax)) : 0;
@@ -37,14 +36,14 @@ export function SpatialMotionStrip({
         : `Right ${Math.round(Math.abs(pan) * 100)}%`;
 
   const depthLabel =
-    Math.abs(depthNorm) < 0.12 ? 'Beside' : depthNorm < 0 ? 'Front' : 'Behind';
+    Math.abs(depthNorm) < 0.14 ? 'Beside' : depthNorm < 0 ? 'Front' : 'Behind';
 
   const elevLabel =
     Math.abs(position.elevationDeg) < 6
       ? 'Level'
       : position.elevationDeg > 0
-        ? `Overhead +${position.elevationDeg}°`
-        : `Below ${position.elevationDeg}°`;
+        ? `Over +${position.elevationDeg}°`
+        : `Under ${position.elevationDeg}°`;
 
   const jumpPct = spatial.enabled
     ? Math.round(Math.max(0, Math.min(1, position.jumpPulse ?? 0)) * 100)
@@ -59,23 +58,20 @@ export function SpatialMotionStrip({
   return (
     <div
       data-testid="spatial-motion-strip"
-      aria-label="Live 16D spatial motion readout"
-      className="space-y-3.5 py-4 border-y border-white/10"
+      aria-label="Live spatial motion readout"
+      className="rounded-2xl bg-white px-4 py-3.5 border border-[#E2E8F0]/80 shadow-[0_4px_20px_-10px_rgba(15,23,42,0.08)] space-y-3"
     >
-      {/* Ear-to-Ear Stereo Sweep */}
+      {/* Ear-to-Ear Pan */}
       <div className="space-y-1.5">
         <div className="flex items-center justify-between text-xs">
-          <span className="text-[#C5C4CD]">Ear-to-Ear Pan</span>
-          <span className="font-mono tabular-nums text-[#F4F3F0]">{panLabel}</span>
+          <span className="font-medium text-[#475569]">Ear-to-Ear Pan</span>
+          <span className="font-mono tabular-nums font-medium text-[#0F172A]">{panLabel}</span>
         </div>
-        <div className="relative h-1.5 bg-white/12 overflow-hidden">
+        <div className="relative h-2 rounded-full bg-[#E8EFFF] overflow-hidden">
+          <div aria-hidden="true" className="absolute top-0 bottom-0 w-px left-1/2 bg-[#CBD5E1]" />
           <div
             aria-hidden="true"
-            className="absolute top-0 bottom-0 w-px left-1/2 bg-white/25"
-          />
-          <div
-            aria-hidden="true"
-            className="absolute top-0 bottom-0 bg-[#E09145]/45 transition-[left,width] duration-75"
+            className="absolute top-0 bottom-0 bg-[#60A5FA]/55 transition-[left,width] duration-75"
             style={{
               left: `${Math.min(50, panPct)}%`,
               width: `${Math.abs(panPct - 50)}%`,
@@ -83,82 +79,68 @@ export function SpatialMotionStrip({
           />
           <div
             aria-hidden="true"
-            className={`absolute top-0 bottom-0 w-2 -translate-x-1/2 transition-[left] duration-75 ${
-              spatial.enabled && isPlaying ? 'bg-[#F4F3F0]' : 'bg-[#E09145]'
+            className={`absolute top-0 bottom-0 w-2.5 -translate-x-1/2 rounded-full transition-[left] duration-75 ${
+              spatial.enabled && isPlaying ? 'bg-[#2563EB]' : 'bg-[#64748B]'
             }`}
             style={{ left: `${panPct}%` }}
           />
         </div>
-        <div className="flex justify-between font-mono text-[10px] text-[#9A99A3]">
+        <div className="flex justify-between font-mono text-[10px] text-[#64748B]">
           <span>L</span>
           <span>Center</span>
           <span>R</span>
         </div>
       </div>
 
-      {/* Front / Rear, Elevation & Live Jump compact triple meters */}
-      <div className="grid grid-cols-3 gap-3.5 sm:gap-5">
-        <div className="space-y-1.5 min-w-0">
+      {/* Depth / Height / Jump */}
+      <div className="grid grid-cols-3 gap-3">
+        <div className="space-y-1 min-w-0">
           <div className="flex items-center justify-between gap-1 text-[11px]">
-            <span className="text-[#9A99A3]">Depth</span>
-            <span className="font-mono tabular-nums text-[#F4F3F0] truncate">{depthLabel}</span>
+            <span className="text-[#64748B]">Depth</span>
+            <span className="font-mono tabular-nums font-medium text-[#0F172A] truncate">
+              {depthLabel}
+            </span>
           </div>
-          <div className="relative h-1 bg-white/12">
+          <div className="relative h-1.5 rounded-full bg-[#E8EFFF]">
+            <div aria-hidden="true" className="absolute top-0 bottom-0 w-px left-1/2 bg-[#CBD5E1]" />
             <div
               aria-hidden="true"
-              className="absolute top-0 bottom-0 w-px left-1/2 bg-white/25"
-            />
-            <div
-              aria-hidden="true"
-              className="absolute -top-0.5 -bottom-0.5 w-1.5 -translate-x-1/2 bg-[#E09145] transition-[left] duration-75"
+              className="absolute -top-0.5 -bottom-0.5 w-2 -translate-x-1/2 rounded-full bg-[#2563EB] transition-[left] duration-75"
               style={{ left: `${depthPct}%` }}
             />
           </div>
-          <div className="flex justify-between font-mono text-[10px] text-[#8E8D96]">
-            <span>Front</span>
-            <span>Rear</span>
-          </div>
         </div>
 
-        <div className="space-y-1.5 min-w-0">
+        <div className="space-y-1 min-w-0">
           <div className="flex items-center justify-between gap-1 text-[11px]">
-            <span className="text-[#9A99A3]">Height</span>
-            <span className="font-mono tabular-nums text-[#F4F3F0] truncate">{elevLabel}</span>
+            <span className="text-[#64748B]">Height</span>
+            <span className="font-mono tabular-nums font-medium text-[#0F172A] truncate">
+              {elevLabel}
+            </span>
           </div>
-          <div className="relative h-1 bg-white/12">
+          <div className="relative h-1.5 rounded-full bg-[#E8EFFF]">
+            <div aria-hidden="true" className="absolute top-0 bottom-0 w-px left-1/2 bg-[#CBD5E1]" />
             <div
               aria-hidden="true"
-              className="absolute top-0 bottom-0 w-px left-1/2 bg-white/25"
-            />
-            <div
-              aria-hidden="true"
-              className="absolute -top-0.5 -bottom-0.5 w-1.5 -translate-x-1/2 bg-[#E09145] transition-[left] duration-75"
+              className="absolute -top-0.5 -bottom-0.5 w-2 -translate-x-1/2 rounded-full bg-[#2563EB] transition-[left] duration-75"
               style={{ left: `${elevPct}%` }}
             />
           </div>
-          <div className="flex justify-between font-mono text-[10px] text-[#8E8D96]">
-            <span>Low</span>
-            <span>High</span>
-          </div>
         </div>
 
-        <div className="space-y-1.5 min-w-0">
+        <div className="space-y-1 min-w-0">
           <div className="flex items-center justify-between gap-1 text-[11px]">
-            <span className="text-[#9A99A3]">Jump</span>
-            <span className="font-mono tabular-nums text-[#F4F3F0] truncate">{jumpLabel}</span>
+            <span className="text-[#64748B]">Jump</span>
+            <span className="font-mono tabular-nums font-medium text-[#0F172A] truncate">
+              {jumpLabel}
+            </span>
           </div>
-          <div className="relative h-1 bg-white/12 overflow-hidden">
+          <div className="relative h-1.5 rounded-full bg-[#E8EFFF] overflow-hidden">
             <div
               aria-hidden="true"
-              className={`h-full transition-[width] duration-75 ${
-                isPlaying && spatial.enabled ? 'bg-[#E09145]' : 'bg-[#E09145]/55'
-              }`}
+              className="h-full rounded-full bg-[#2563EB] transition-[width] duration-75"
               style={{ width: `${jumpPct}%` }}
             />
-          </div>
-          <div className="flex justify-between font-mono text-[10px] text-[#8E8D96]">
-            <span>0%</span>
-            <span>100%</span>
           </div>
         </div>
       </div>

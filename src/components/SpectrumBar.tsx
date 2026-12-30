@@ -43,21 +43,23 @@ export function SpectrumBar({ isPlaying, spatialEnabled }: SpectrumBarProps) {
       const data = audioEngine.getFrequencyData();
       const bars = Math.min(44, Math.floor(width / 7));
       const gap = 3;
-      const barW = Math.max(2, (width - gap * (bars - 1)) / bars);
+      const barW = Math.max(2.5, (width - gap * (bars - 1)) / bars);
 
       for (let i = 0; i < bars; i++) {
         const idx = Math.floor((i / bars) * (data.length * 0.72));
         const val = data[idx] ?? 0;
-        const norm = playingRef.current ? val / 255 : Math.max(0.06, val / 255);
-        const h = Math.max(3, norm * (height - 4));
+        const norm = playingRef.current ? val / 255 : Math.max(0.08, val / 255);
+        const h = Math.max(4, norm * (height - 4));
         const x = i * (barW + gap);
         const y = height - h;
 
-        const alpha = 0.25 + norm * 0.75;
+        const alpha = 0.28 + norm * 0.72;
         ctx.fillStyle = spatialRef.current
-          ? `rgba(224, 145, 69, ${alpha})`
-          : `rgba(154, 153, 163, ${alpha * 0.75})`;
-        ctx.fillRect(x, y, barW, h);
+          ? `rgba(37, 99, 235, ${alpha.toFixed(3)})`
+          : `rgba(100, 116, 139, ${(alpha * 0.55).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.roundRect(x, y, barW, h, 2);
+        ctx.fill();
       }
 
       rafId = requestAnimationFrame(draw);
@@ -75,7 +77,7 @@ export function SpectrumBar({ isPlaying, spatialEnabled }: SpectrumBarProps) {
       ref={canvasRef}
       data-testid="spectrum-canvas"
       aria-label="Live audio frequency spectrum"
-      className="w-full h-12 block"
+      className="w-full h-12 md:h-24 block"
     />
   );
 }

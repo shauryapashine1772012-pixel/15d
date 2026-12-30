@@ -137,3 +137,15 @@ export interface PlaybackSnapshot {
 export type AppView = 'stage' | 'library' | 'presets';
 
 export type WallpaperId = 'aurora' | 'dusk' | 'ocean' | 'obsidian';
+
+export type LiveSourceType = 'off' | 'mic' | 'tab';
+
+export interface LiveInputSnapshot {
+  source: LiveSourceType;
+  label: string;
+  inputGain: number;
+  inputLevel: number;
+  latencyMs: number;
+  echoGuard: boolean;
+}
+

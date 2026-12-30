@@ -453,3 +453,39 @@ export function buildWavBuffer(
 
   return buffer;
 }
+
+export function computeInputMeterPct(rms: number): number {
+  if (!Number.isFinite(rms) || rms <= 0) return 0;
+  // Soft perceptual curve so quiet speech and loud music both show responsive movement
+  const boosted = Math.pow(clamp(rms * 2.6, 0, 1), 0.72);
+  return Math.round(boosted * 100);
+}
+
+export function formatLiveErrorMessage(
+  source: 'mic' | 'tab',
+  err: unknown,
+): string {
+  const name =
+    err && typeof err === 'object' && 'name' in err
+      ? String((err as { name?: unknown }).name)
+      : '';
+  if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+    return source === 'mic'
+      ? 'Microphone permission denied. Allow mic access in browser settings to use Live 16D.'
+      : 'Tab audio capture was cancelled. Pick a tab and turn on "Share tab audio".';
+  }
+  if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+    return source === 'mic'
+      ? 'No microphone detected on this device.'
+      : 'No shareable audio tab found.';
+  }
+  if (name === 'NotSupportedError' || name === 'TypeError') {
+    return source === 'tab'
+      ? 'Tab audio capture is not supported in this browser. Try Chrome or Edge on desktop, or use Live Mic.'
+      : 'Live microphone capture is not supported in this browser.';
+  }
+  return source === 'mic'
+    ? 'Could not start live microphone input.'
+    : 'Could not capture live tab audio. Make sure "Share tab audio" is enabled.';
+}
+

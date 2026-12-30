@@ -8,10 +8,10 @@ interface CoverArtProps {
 }
 
 const SIZE_CLASSES: Record<NonNullable<CoverArtProps['size']>, string> = {
-  sm: 'w-10 h-10 rounded-md',
-  md: 'w-12 h-12 rounded-lg',
-  lg: 'w-20 h-20 rounded-xl',
-  xl: 'w-40 h-40 sm:w-48 sm:h-48 lg:w-52 lg:h-52 rounded-2xl shadow-2xl shadow-black/55',
+  sm: 'w-10 h-10 rounded-xl',
+  md: 'w-12 h-12 rounded-xl',
+  lg: 'w-16 h-16 sm:w-20 sm:h-20 rounded-2xl',
+  xl: 'w-28 h-28 sm:w-36 sm:h-36 rounded-2xl shadow-lg shadow-[#2563EB]/12',
 };
 
 export function CoverArt({ motif, title, size = 'md', className = '' }: CoverArtProps) {
@@ -23,29 +23,28 @@ export function CoverArt({ motif, title, size = 'md', className = '' }: CoverArt
 
   return (
     <div
-      className={`relative shrink-0 overflow-hidden bg-[#141418] border border-[#26262E] ${SIZE_CLASSES[size]} ${className}`}
+      className={`relative shrink-0 overflow-hidden bg-[#EEF3FE] ${SIZE_CLASSES[size]} ${className}`}
       aria-hidden="true"
     >
       {motif === 'monsoon' && (
         <svg viewBox="0 0 100 100" className="w-full h-full">
           <defs>
             <linearGradient id="cg-monsoon" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#12151C" />
-              <stop offset="100%" stopColor="#261C12" />
+              <stop offset="0%" stopColor="#DBEAFE" />
+              <stop offset="100%" stopColor="#1E3A8A" />
             </linearGradient>
           </defs>
           <rect width="100" height="100" fill="url(#cg-monsoon)" />
-          <circle cx="68" cy="48" r="14" fill="#E09145" fillOpacity="0.28" />
-          <circle cx="34" cy="60" r="10" fill="#E09145" fillOpacity="0.18" />
-          <circle cx="54" cy="54" r="6" fill="#F4C795" fillOpacity="0.45" />
-          <g stroke="#E09145" strokeOpacity="0.35" strokeWidth="1.2" strokeLinecap="round">
-            <line x1="18" y1="12" x2="14" y2="34" />
-            <line x1="36" y1="22" x2="31" y2="48" />
-            <line x1="56" y1="8" x2="50" y2="32" />
-            <line x1="78" y1="18" x2="72" y2="44" />
-            <line x1="28" y1="68" x2="23" y2="90" />
-            <line x1="66" y1="66" x2="61" y2="92" />
-            <line x1="84" y1="54" x2="80" y2="74" />
+          <circle cx="68" cy="48" r="18" fill="#FFFFFF" fillOpacity="0.24" />
+          <circle cx="34" cy="60" r="12" fill="#93C5FD" fillOpacity="0.38" />
+          <circle cx="54" cy="54" r="6" fill="#FFFFFF" fillOpacity="0.65" />
+          <g stroke="#FFFFFF" strokeOpacity="0.45" strokeWidth="1.6" strokeLinecap="round">
+            <line x1="20" y1="12" x2="15" y2="34" />
+            <line x1="40" y1="20" x2="34" y2="46" />
+            <line x1="60" y1="8" x2="54" y2="32" />
+            <line x1="80" y1="18" x2="74" y2="44" />
+            <line x1="30" y1="68" x2="25" y2="90" />
+            <line x1="68" y1="66" x2="63" y2="92" />
           </g>
         </svg>
       )}
@@ -54,34 +53,39 @@ export function CoverArt({ motif, title, size = 'md', className = '' }: CoverArt
         <svg viewBox="0 0 100 100" className="w-full h-full">
           <defs>
             <linearGradient id="cg-raga" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#191620" />
-              <stop offset="100%" stopColor="#2E2014" />
+              <stop offset="0%" stopColor="#EDE9FE" />
+              <stop offset="100%" stopColor="#4338CA" />
             </linearGradient>
           </defs>
           <rect width="100" height="100" fill="url(#cg-raga)" />
-          <polygon points="0,100 58,28 100,28 100,100" fill="#E09145" fillOpacity="0.16" />
           <path
             d="M28 100 V54 A22 22 0 0 1 72 54 V100 Z"
-            fill="#141418"
-            stroke="#E09145"
-            strokeOpacity="0.55"
-            strokeWidth="1.4"
+            fill="#FFFFFF"
+            fillOpacity="0.18"
+            stroke="#FFFFFF"
+            strokeOpacity="0.65"
+            strokeWidth="1.6"
           />
-          <circle cx="50" cy="64" r="6" fill="#E09145" fillOpacity="0.8" />
-          <line x1="16" y1="84" x2="84" y2="84" stroke="#F4F3F0" strokeOpacity="0.14" strokeWidth="1" />
+          <circle cx="50" cy="64" r="7" fill="#FFFFFF" fillOpacity="0.88" />
+          <line x1="16" y1="84" x2="84" y2="84" stroke="#FFFFFF" strokeOpacity="0.35" strokeWidth="1.2" />
         </svg>
       )}
 
       {motif === 'orbital' && (
         <svg viewBox="0 0 100 100" className="w-full h-full">
-          <rect width="100" height="100" fill="#101014" />
+          <defs>
+            <linearGradient id="cg-orb" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#E0F2FE" />
+              <stop offset="100%" stopColor="#0369A1" />
+            </linearGradient>
+          </defs>
+          <rect width="100" height="100" fill="url(#cg-orb)" />
           <g fill="none" strokeLinecap="round">
-            <ellipse cx="50" cy="52" rx="38" ry="20" stroke="#E09145" strokeOpacity="0.3" strokeWidth="2.5" />
-            <ellipse cx="50" cy="52" rx="28" ry="14" stroke="#F4F3F0" strokeOpacity="0.22" strokeWidth="1.8" />
-            <ellipse cx="50" cy="52" rx="18" ry="9" stroke="#E09145" strokeOpacity="0.7" strokeWidth="2.2" />
-            <ellipse cx="50" cy="52" rx="8" ry="4" stroke="#F4F3F0" strokeOpacity="0.8" strokeWidth="1.5" />
+            <ellipse cx="50" cy="52" rx="38" ry="20" stroke="#FFFFFF" strokeOpacity="0.38" strokeWidth="2.5" />
+            <ellipse cx="50" cy="52" rx="26" ry="13" stroke="#FFFFFF" strokeOpacity="0.55" strokeWidth="2" />
+            <ellipse cx="50" cy="52" rx="14" ry="7" stroke="#FFFFFF" strokeOpacity="0.9" strokeWidth="2.2" />
           </g>
-          <circle cx="78" cy="48" r="3" fill="#E09145" />
+          <circle cx="76" cy="48" r="4" fill="#FFFFFF" />
         </svg>
       )}
 
@@ -89,38 +93,40 @@ export function CoverArt({ motif, title, size = 'md', className = '' }: CoverArt
         <svg viewBox="0 0 100 100" className="w-full h-full">
           <defs>
             <linearGradient id="cg-hor" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#141820" />
-              <stop offset="48%" stopColor="#3B2A1C" />
-              <stop offset="53%" stopColor="#E09145" stopOpacity="0.7" />
-              <stop offset="58%" stopColor="#181920" />
-              <stop offset="100%" stopColor="#0D0D11" />
+              <stop offset="0%" stopColor="#E0E7FF" />
+              <stop offset="50%" stopColor="#60A5FA" />
+              <stop offset="54%" stopColor="#FFFFFF" />
+              <stop offset="100%" stopColor="#1D4ED8" />
             </linearGradient>
           </defs>
           <rect width="100" height="100" fill="url(#cg-hor)" />
-          <g stroke="#E09145" strokeOpacity="0.28" strokeWidth="1">
-            <line x1="20" y1="62" x2="80" y2="62" />
-            <line x1="28" y1="70" x2="72" y2="70" />
-            <line x1="36" y1="78" x2="64" y2="78" />
-            <line x1="42" y1="86" x2="58" y2="86" />
+          <g stroke="#FFFFFF" strokeOpacity="0.4" strokeWidth="1.2">
+            <line x1="20" y1="64" x2="80" y2="64" />
+            <line x1="28" y1="73" x2="72" y2="73" />
+            <line x1="36" y1="82" x2="64" y2="82" />
           </g>
         </svg>
       )}
 
       {motif === 'analog' && (
         <svg viewBox="0 0 100 100" className="w-full h-full">
-          <rect width="100" height="100" fill="#121216" />
-          <circle cx="38" cy="54" r="24" fill="#1A1A20" stroke="#3D3D4A" strokeWidth="1.5" />
-          <circle cx="38" cy="54" r="18" fill="#141418" stroke="#F4F3F0" strokeOpacity="0.18" strokeWidth="1" />
-          <line x1="38" y1="54" x2="49" y2="41" stroke="#E09145" strokeWidth="2.2" strokeLinecap="round" />
-          <rect x="69" y="28" width="16" height="48" rx="8" fill="#191920" stroke="#3D3D4A" strokeWidth="1.2" />
-          <ellipse cx="77" cy="58" rx="5" ry="11" fill="#E09145" fillOpacity="0.55" />
-          <rect x="74" y="48" width="6" height="20" rx="2" fill="#F4C795" fillOpacity="0.45" />
+          <defs>
+            <linearGradient id="cg-ana" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#F1F5F9" />
+              <stop offset="100%" stopColor="#334155" />
+            </linearGradient>
+          </defs>
+          <rect width="100" height="100" fill="url(#cg-ana)" />
+          <circle cx="40" cy="54" r="24" fill="#FFFFFF" fillOpacity="0.22" stroke="#FFFFFF" strokeOpacity="0.5" strokeWidth="1.8" />
+          <line x1="40" y1="54" x2="52" y2="41" stroke="#FFFFFF" strokeWidth="2.5" strokeLinecap="round" />
+          <rect x="69" y="28" width="14" height="48" rx="7" fill="#FFFFFF" fillOpacity="0.26" />
+          <ellipse cx="76" cy="58" rx="4.5" ry="10" fill="#93C5FD" />
         </svg>
       )}
 
       {motif === 'upload' && (
-        <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#1B1B22] via-[#221912] to-[#121216]">
-          <span className="font-display font-semibold tracking-tight text-[#E09145] text-sm">
+        <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#2563EB] to-[#60A5FA]">
+          <span className="font-display font-semibold tracking-tight text-white text-sm">
             {initials || 'AU'}
           </span>
         </div>

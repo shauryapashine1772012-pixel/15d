@@ -44,11 +44,11 @@ export function LibraryPanel({
       aria-label="Audio library"
       className={`flex flex-col min-h-0 ${isPage ? 'max-w-4xl mx-auto w-full py-6 px-4 sm:px-6' : 'h-full p-4'}`}
     >
-      <div className="flex items-baseline justify-between gap-4 mb-3">
-        <h2 className="font-display text-base font-semibold tracking-tight text-[#F4F3F0]">
+      <div className="flex items-baseline justify-between gap-4 mb-4">
+        <h2 className="font-display text-2xl font-semibold tracking-tight text-[#0F172A]">
           {isPage ? 'Library' : 'Queue'}
         </h2>
-        <span className="font-mono text-xs tabular-nums text-[#6F6E78]">
+        <span className="font-mono text-xs tabular-nums text-[#64748B]">
           {filtered.length} {filtered.length === 1 ? 'track' : 'tracks'}
         </span>
       </div>
@@ -56,7 +56,7 @@ export function LibraryPanel({
       {/* Live Search */}
       <div className="relative mb-3">
         <Search
-          className="w-3.5 h-3.5 text-[#6F6E78] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+          className="w-4 h-4 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
           aria-hidden="true"
         />
         <label htmlFor={`library-search-${variant}`} className="sr-only">
@@ -67,28 +67,26 @@ export function LibraryPanel({
           type="text"
           value={searchQuery}
           onChange={(e) => onSearchChange(e.target.value)}
-          placeholder="Search tracks or artists"
-          className="w-full h-9 pl-8 pr-8 text-xs bg-[#141418] text-[#F4F3F0] placeholder:text-[#6F6E78] border border-[#26262E] rounded-lg focus:outline-none focus:border-[#E09145] transition-colors"
+          placeholder="Search library..."
+          className="w-full h-11 pl-10 pr-10 text-sm bg-white text-[#0F172A] placeholder:text-[#94A3B8] border border-[#E2E8F0] rounded-2xl focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/15 transition-colors"
         />
         {searchQuery && (
           <button
             type="button"
             onClick={() => onSearchChange('')}
             aria-label="Clear search"
-            className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-[#6F6E78] hover:text-[#F4F3F0]"
+            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-[#64748B] hover:text-[#0F172A]"
           >
-            <X className="w-3.5 h-3.5" aria-hidden="true" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         )}
       </div>
 
-      {/* Interactive Filter Tabs */}
+      {/* Filter Tabs */}
       <div
         role="tablist"
         aria-label="Filter library"
-        className={`flex items-center gap-1 mb-3 ${
-          isPage ? 'overflow-x-auto pb-1 aura-scroll' : 'flex-wrap'
-        }`}
+        className="flex items-center gap-1.5 mb-4 overflow-x-auto pb-1 aura-scroll"
       >
         {FILTERS.map((f) => {
           const active = activeFilter === f;
@@ -99,10 +97,10 @@ export function LibraryPanel({
               type="button"
               aria-selected={active}
               onClick={() => onFilterChange(f)}
-              className={`px-2.5 py-1 text-xs font-medium rounded-md whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E09145] ${
+              className={`px-3.5 py-2 text-xs font-semibold rounded-xl whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] ${
                 active
-                  ? 'bg-[#E09145]/15 text-[#E09145]'
-                  : 'text-[#8E8D96] hover:text-[#F4F3F0] hover:bg-[#1B1B21]'
+                  ? 'bg-[#2563EB] text-white shadow-sm shadow-[#2563EB]/20'
+                  : 'bg-white text-[#475569] border border-[#E2E8F0] hover:border-[#93C5FD]'
               }`}
             >
               {f}
@@ -111,18 +109,18 @@ export function LibraryPanel({
         })}
       </div>
 
-      {/* Track List */}
-      <div className="flex-1 overflow-y-auto min-h-0 aura-scroll -mx-1 px-1">
+      {/* Track List Card */}
+      <div className="flex-1 overflow-y-auto min-h-0 aura-scroll rounded-3xl bg-white border border-[#E2E8F0] p-2 sm:p-3">
         {filtered.length === 0 ? (
-          <div className="flex flex-col items-center justify-center text-center py-12 px-4 border border-dashed border-[#26262E] rounded-xl">
-            <p className="text-sm font-medium text-[#F4F3F0] mb-1">
+          <div className="flex flex-col items-center justify-center text-center py-12 px-4">
+            <p className="text-sm font-semibold text-[#0F172A] mb-1">
               {activeFilter === 'Uploaded'
                 ? 'No local audio uploaded yet'
                 : activeFilter === 'Favorites'
                   ? 'No favorite tracks saved'
                   : 'No matching tracks'}
             </p>
-            <p className="text-xs text-[#8E8D96] max-w-[24ch] mb-4">
+            <p className="text-xs text-[#64748B] max-w-[28ch] mb-4">
               {activeFilter === 'Uploaded'
                 ? 'Import any MP3, WAV, M4A, or FLAC song to experience it in 16D.'
                 : 'Try clearing your filters or importing a local audio file.'}
@@ -131,7 +129,7 @@ export function LibraryPanel({
               <button
                 type="button"
                 onClick={onTriggerUpload}
-                className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-[#0C0C0E] bg-[#E09145] hover:bg-[#EA9F57] rounded-lg transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-xl transition-colors whitespace-nowrap"
               >
                 <Upload className="w-3.5 h-3.5" aria-hidden="true" />
                 Upload Audio File
@@ -143,55 +141,55 @@ export function LibraryPanel({
                   onSearchChange('');
                   onFilterChange('All');
                 }}
-                className="px-3.5 py-2 text-xs font-medium text-[#F4F3F0] border border-[#34343F] hover:border-[#E09145] rounded-lg transition-colors whitespace-nowrap"
+                className="px-4 py-2.5 text-xs font-semibold text-[#0F172A] bg-[#F1F5F9] hover:bg-[#E2E8F0] rounded-xl transition-colors whitespace-nowrap"
               >
                 Reset Filters
               </button>
             )}
           </div>
         ) : (
-          <ul className="divide-y divide-[#1E1E24]">
+          <ul className="divide-y divide-[#F1F5F9]">
             {filtered.map((track) => {
               const isCurrent = track.id === currentTrackId;
               const isFav = favoriteIds.has(track.id);
               return (
                 <li
                   key={track.id}
-                  className={`group flex items-center gap-2 py-2.5 px-2 rounded-lg transition-colors ${
-                    isCurrent ? 'bg-[#19181C]' : 'hover:bg-[#141418]'
+                  className={`group flex items-center gap-2 py-2.5 px-2.5 rounded-2xl transition-colors ${
+                    isCurrent ? 'bg-[#EEF3FE]' : 'hover:bg-[#F8FAFC]'
                   }`}
                 >
                   <button
                     type="button"
                     onClick={() => onSelectTrack(track)}
                     aria-label={`${isCurrent && isPlaying ? 'Pause' : 'Play'} ${track.title} by ${track.artist}`}
-                    className="flex items-center gap-3 flex-1 min-w-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E09145] rounded-md"
+                    className="flex items-center gap-3 flex-1 min-w-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] rounded-xl"
                   >
                     <div className="relative shrink-0">
                       <CoverArt motif={track.motif} title={track.title} size="sm" />
                       <span
                         aria-hidden="true"
-                        className={`absolute inset-0 rounded-md flex items-center justify-center bg-black/55 transition-opacity ${
+                        className={`absolute inset-0 rounded-xl flex items-center justify-center bg-[#0F172A]/45 transition-opacity ${
                           isCurrent ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
                         }`}
                       >
                         {isCurrent && isPlaying ? (
-                          <Pause className="w-4 h-4 text-[#E09145] fill-[#E09145]" />
+                          <Pause className="w-4 h-4 text-white fill-white" />
                         ) : (
-                          <Play className="w-4 h-4 text-[#F4F3F0] fill-[#F4F3F0] translate-x-[1px]" />
+                          <Play className="w-4 h-4 text-white fill-white translate-x-[1px]" />
                         )}
                       </span>
                     </div>
 
                     <div className="min-w-0 flex-1">
                       <p
-                        className={`text-sm font-medium truncate ${
-                          isCurrent ? 'text-[#E09145]' : 'text-[#F4F3F0]'
+                        className={`text-sm font-semibold truncate ${
+                          isCurrent ? 'text-[#2563EB]' : 'text-[#0F172A]'
                         }`}
                       >
                         {track.title}
                       </p>
-                      <div className="flex items-center gap-1.5 text-xs text-[#8E8D96] truncate">
+                      <div className="flex items-center gap-1.5 text-xs text-[#64748B] truncate">
                         <span className="truncate">{track.artist}</span>
                         <span aria-hidden="true">·</span>
                         <span className="shrink-0">{track.category}</span>
@@ -199,23 +197,23 @@ export function LibraryPanel({
                     </div>
 
                     {isPage && (
-                      <span className="font-mono text-xs tabular-nums text-[#6F6E78] shrink-0">
+                      <span className="font-mono text-xs tabular-nums text-[#64748B] shrink-0">
                         {formatTime(track.duration)}
                       </span>
                     )}
                   </button>
 
-                  <div className="flex items-center gap-0.5 shrink-0">
+                  <div className="flex items-center gap-1 shrink-0">
                     <button
                       type="button"
                       onClick={() => onToggleFavorite(track.id)}
                       aria-label={isFav ? `Remove ${track.title} from favorites` : `Save ${track.title} to favorites`}
                       aria-pressed={isFav}
-                      className={`w-8 h-8 flex items-center justify-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E09145] ${
-                        isFav ? 'text-[#E09145]' : 'text-[#6F6E78] hover:text-[#F4F3F0]'
+                      className={`w-9 h-9 flex items-center justify-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] ${
+                        isFav ? 'text-[#2563EB]' : 'text-[#94A3B8] hover:text-[#0F172A]'
                       }`}
                     >
-                      <Heart className={`w-3.5 h-3.5 ${isFav ? 'fill-[#E09145]' : ''}`} aria-hidden="true" />
+                      <Heart className={`w-4 h-4 ${isFav ? 'fill-[#2563EB]' : ''}`} aria-hidden="true" />
                     </button>
 
                     {track.sourceType === 'file' && (
@@ -223,9 +221,9 @@ export function LibraryPanel({
                         type="button"
                         onClick={() => onRemoveTrack(track.id)}
                         aria-label={`Remove ${track.title}`}
-                        className="w-8 h-8 flex items-center justify-center rounded-md text-[#6F6E78] hover:text-[#F4F3F0] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E09145]"
+                        className="w-9 h-9 flex items-center justify-center rounded-xl text-[#94A3B8] hover:text-[#DC2626] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
                       >
-                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        <Trash2 className="w-4 h-4" aria-hidden="true" />
                       </button>
                     )}
                   </div>
@@ -236,14 +234,14 @@ export function LibraryPanel({
         )}
       </div>
 
-      {/* Subtle Upload hint at bottom of sidebar */}
-      <div className="pt-3 mt-3 border-t border-[#26262E]">
+      {/* Upload CTA */}
+      <div className="pt-4">
         <button
           type="button"
           onClick={onTriggerUpload}
-          className="w-full flex items-center justify-center gap-2 py-2.5 px-3 text-xs font-medium text-[#C5C4CD] hover:text-[#F4F3F0] bg-[#141418] hover:bg-[#1B1B21] border border-[#26262E] rounded-lg transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E09145]"
+          className="w-full min-h-[46px] flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-semibold text-[#2563EB] bg-[#EEF3FE] hover:bg-[#DCE7FD] rounded-2xl transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
         >
-          <Upload className="w-3.5 h-3.5 text-[#E09145]" aria-hidden="true" />
+          <Upload className="w-4 h-4" aria-hidden="true" />
           Convert Local Song to 16D
         </button>
       </div>

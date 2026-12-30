@@ -25,6 +25,7 @@ interface TransportBarProps {
   volume: number;
   muted: boolean;
   spatialEnabled: boolean;
+  spatialModeLabel: string;
   onTogglePlay: () => void;
   onPrev: () => void;
   onNext: () => void;
@@ -48,6 +49,7 @@ export function TransportBar({
   volume,
   muted,
   spatialEnabled,
+  spatialModeLabel,
   onTogglePlay,
   onPrev,
   onNext,
@@ -65,18 +67,20 @@ export function TransportBar({
   return (
     <footer
       aria-label="Audio transport controls"
-      className="relative z-20 shrink-0 border-t border-white/10 bg-[#0A0C10]/70 backdrop-blur-xl px-4 sm:px-6 py-2.5 sm:py-3"
+      className="relative z-20 shrink-0 border-t border-[#E2E8F0] bg-white/95 backdrop-blur-xl px-4 sm:px-6 py-2 sm:py-2.5 shadow-[0_-4px_20px_-10px_rgba(15,23,42,0.08)]"
     >
-      <div className="max-w-[1600px] mx-auto grid grid-cols-1 md:grid-cols-[260px_1fr_240px] items-center gap-3 md:gap-6">
-        {/* Left: Active track summary */}
-        <div className="hidden md:flex items-center gap-3 min-w-0">
+      <div className="max-w-[1440px] mx-auto grid grid-cols-[1fr_auto] md:grid-cols-[260px_1fr_240px] items-center gap-3 md:gap-6">
+        {/* Left: Active track summary (always visible on mobile & desktop) */}
+        <div className="flex items-center gap-3 min-w-0">
           <CoverArt motif={track.motif} title={track.title} size="sm" />
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium text-[#F4F3F0] truncate">{track.title}</p>
-            <p className="text-xs text-[#8E8D96] truncate">
+            <p className="text-sm font-semibold text-[#0F172A] truncate leading-tight">
+              {track.title}
+            </p>
+            <p className="text-xs text-[#64748B] truncate leading-tight mt-0.5">
               {track.artist}
               <span aria-hidden="true"> · </span>
-              {spatialEnabled ? '16D' : 'Stereo'}
+              {spatialEnabled ? spatialModeLabel : 'Stereo'}
             </p>
           </div>
           <button
@@ -84,24 +88,48 @@ export function TransportBar({
             onClick={onToggleFavorite}
             aria-label={isFavorite ? 'Remove current track from favorites' : 'Add current track to favorites'}
             aria-pressed={isFavorite}
-            className={`w-9 h-9 flex items-center justify-center rounded-md shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E09145] ${
-              isFavorite ? 'text-[#E09145]' : 'text-[#8E8D96] hover:text-[#F4F3F0]'
+            className={`hidden sm:flex w-9 h-9 items-center justify-center rounded-xl shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] ${
+              isFavorite ? 'text-[#2563EB] bg-[#EEF3FE]' : 'text-[#64748B] hover:text-[#0F172A] hover:bg-[#F1F5F9]'
             }`}
           >
-            <Heart className={`w-4 h-4 ${isFavorite ? 'fill-[#E09145]' : ''}`} aria-hidden="true" />
+            <Heart className={`w-4 h-4 ${isFavorite ? 'fill-[#2563EB]' : ''}`} aria-hidden="true" />
           </button>
         </div>
 
-        {/* Center: Playback buttons & Seek scrubber */}
-        <div className="flex flex-col items-center gap-1.5 w-full">
-          <div className="flex items-center gap-2 sm:gap-4">
+        {/* Mobile compact play + next */}
+        <div className="flex md:hidden items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={onTogglePlay}
+            aria-label={isPlaying ? 'Pause' : 'Play'}
+            className="w-11 h-11 flex items-center justify-center rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white shadow-md shadow-[#2563EB]/25 active:scale-95 transition-transform"
+          >
+            {isPlaying ? (
+              <Pause className="w-5 h-5 fill-white" aria-hidden="true" />
+            ) : (
+              <Play className="w-5 h-5 fill-white translate-x-[1px]" aria-hidden="true" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={onNext}
+            aria-label="Next track"
+            className="w-10 h-10 flex items-center justify-center rounded-full text-[#334155] hover:bg-[#F1F5F9] transition-colors"
+          >
+            <SkipForward className="w-5 h-5" aria-hidden="true" />
+          </button>
+        </div>
+
+        {/* Desktop Center: Full transport & live scrubber */}
+        <div className="hidden md:flex flex-col items-center gap-1 w-full">
+          <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={onToggleShuffle}
               aria-label="Toggle shuffle"
               aria-pressed={shuffle}
-              className={`w-9 h-9 flex items-center justify-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E09145] ${
-                shuffle ? 'text-[#E09145]' : 'text-[#8E8D96] hover:text-[#F4F3F0]'
+              className={`w-8 h-8 flex items-center justify-center rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] ${
+                shuffle ? 'text-[#2563EB] bg-[#EEF3FE]' : 'text-[#64748B] hover:text-[#0F172A]'
               }`}
             >
               <Shuffle className="w-4 h-4" aria-hidden="true" />
@@ -111,7 +139,7 @@ export function TransportBar({
               type="button"
               onClick={onPrev}
               aria-label="Previous track"
-              className="w-10 h-10 flex items-center justify-center rounded-md text-[#F4F3F0] hover:bg-[#1B1B21] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E09145]"
+              className="w-9 h-9 flex items-center justify-center rounded-lg text-[#0F172A] hover:bg-[#F1F5F9] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
             >
               <SkipBack className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -120,12 +148,12 @@ export function TransportBar({
               type="button"
               onClick={onTogglePlay}
               aria-label={isPlaying ? 'Pause' : 'Play'}
-              className="w-11 h-11 flex items-center justify-center rounded-full bg-[#E09145] hover:bg-[#EA9F57] text-[#0C0C0E] transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F4F3F0] focus-visible:ring-offset-2 focus-visible:ring-offset-[#101014]"
+              className="w-10 h-10 flex items-center justify-center rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white shadow-md shadow-[#2563EB]/25 transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2"
             >
               {isPlaying ? (
-                <Pause className="w-5 h-5 fill-[#0C0C0E]" aria-hidden="true" />
+                <Pause className="w-4 h-4 fill-white" aria-hidden="true" />
               ) : (
-                <Play className="w-5 h-5 fill-[#0C0C0E] translate-x-[1px]" aria-hidden="true" />
+                <Play className="w-4 h-4 fill-white translate-x-[1px]" aria-hidden="true" />
               )}
             </button>
 
@@ -133,7 +161,7 @@ export function TransportBar({
               type="button"
               onClick={onNext}
               aria-label="Next track"
-              className="w-10 h-10 flex items-center justify-center rounded-md text-[#F4F3F0] hover:bg-[#1B1B21] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E09145]"
+              className="w-9 h-9 flex items-center justify-center rounded-lg text-[#0F172A] hover:bg-[#F1F5F9] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
             >
               <SkipForward className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -142,8 +170,8 @@ export function TransportBar({
               type="button"
               onClick={onCycleRepeat}
               aria-label={`Repeat mode: ${repeat}`}
-              className={`w-9 h-9 flex items-center justify-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E09145] ${
-                repeat !== 'off' ? 'text-[#E09145]' : 'text-[#8E8D96] hover:text-[#F4F3F0]'
+              className={`w-8 h-8 flex items-center justify-center rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] ${
+                repeat !== 'off' ? 'text-[#2563EB] bg-[#EEF3FE]' : 'text-[#64748B] hover:text-[#0F172A]'
               }`}
             >
               {repeat === 'one' ? (
@@ -155,15 +183,12 @@ export function TransportBar({
           </div>
 
           <div className="w-full max-w-xl flex items-center gap-2.5">
-            <span className="font-mono text-[11px] tabular-nums text-[#8E8D96] w-9 text-right">
+            <span className="font-mono text-[11px] tabular-nums text-[#64748B] w-9 text-right">
               {formatTime(currentTime)}
             </span>
             <div className="relative flex-1 flex items-center">
-              <div className="absolute inset-x-0 h-1 bg-[#26262E] rounded-full pointer-events-none overflow-hidden">
-                <div
-                  className="h-full bg-[#E09145]"
-                  style={{ width: `${progressPct}%` }}
-                />
+              <div className="absolute inset-x-0 h-1 bg-[#E2E8F0] rounded-full pointer-events-none overflow-hidden">
+                <div className="h-full bg-[#2563EB]" style={{ width: `${progressPct}%` }} />
               </div>
               <label htmlFor="transport-seek" className="sr-only">
                 Seek playback position
@@ -176,36 +201,35 @@ export function TransportBar({
                 step={0.1}
                 value={Math.min(currentTime, safeDuration)}
                 onChange={(e) => onSeek(parseFloat(e.target.value))}
-                className="relative z-10 w-full aura-slider bg-transparent"
-                style={{ background: 'transparent' }}
+                className="relative z-10 w-full aura-slider"
               />
             </div>
-            <span className="font-mono text-[11px] tabular-nums text-[#8E8D96] w-9">
+            <span className="font-mono text-[11px] tabular-nums text-[#64748B] w-9">
               {formatTime(safeDuration)}
             </span>
           </div>
         </div>
 
-        {/* Right: Quick 16D toggle & Volume */}
+        {/* Desktop Right: Quick Spatial toggle & Volume */}
         <div className="hidden md:flex items-center justify-end gap-3">
           <button
             type="button"
             onClick={onToggleSpatial}
             aria-pressed={spatialEnabled}
-            className={`px-2.5 py-1 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E09145] ${
+            className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] ${
               spatialEnabled
-                ? 'border-[#E09145]/60 text-[#E09145] bg-[#E09145]/10'
-                : 'border-[#34343F] text-[#8E8D96] hover:text-[#F4F3F0]'
+                ? 'border-[#2563EB]/40 text-[#2563EB] bg-[#EEF3FE]'
+                : 'border-[#CBD5E1] text-[#64748B] bg-white hover:text-[#0F172A]'
             }`}
           >
-            {spatialEnabled ? '16D' : 'Stereo'}
+            {spatialEnabled ? spatialModeLabel : 'Stereo'}
           </button>
 
           <button
             type="button"
             onClick={onToggleMute}
             aria-label={muted || volume === 0 ? 'Unmute audio' : 'Mute audio'}
-            className="w-8 h-8 flex items-center justify-center rounded-md text-[#8E8D96] hover:text-[#F4F3F0] transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E09145]"
+            className="w-8 h-8 flex items-center justify-center rounded-lg text-[#64748B] hover:text-[#0F172A] hover:bg-[#F1F5F9] transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
           >
             {muted || volume === 0 ? (
               <VolumeX className="w-4 h-4" aria-hidden="true" />
@@ -218,9 +242,9 @@ export function TransportBar({
             Master volume
           </label>
           <div className="relative w-24 flex items-center">
-            <div className="absolute inset-x-0 h-1 bg-[#26262E] rounded-full pointer-events-none overflow-hidden">
+            <div className="absolute inset-x-0 h-1 bg-[#E2E8F0] rounded-full pointer-events-none overflow-hidden">
               <div
-                className="h-full bg-[#E09145]"
+                className="h-full bg-[#2563EB]"
                 style={{ width: `${(muted ? 0 : volume) * 100}%` }}
               />
             </div>
@@ -233,7 +257,6 @@ export function TransportBar({
               value={muted ? 0 : volume}
               onChange={(e) => onVolumeChange(parseFloat(e.target.value))}
               className="relative z-10 w-full aura-slider"
-              style={{ background: 'transparent' }}
             />
           </div>
         </div>

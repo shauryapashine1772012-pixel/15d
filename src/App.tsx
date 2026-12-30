@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Headphones, Play, Pause, SlidersHorizontal, X } from 'lucide-react';
+import { Headphones, Pause, Play, Radio } from 'lucide-react';
 import {
   BUILT_IN_PRESETS,
   BUILT_IN_TRACKS,
@@ -7,10 +7,10 @@ import {
   DEFAULT_SPATIAL,
   REVERB_SPACES,
   STORAGE_KEYS,
-  WALLPAPERS,
 } from './audio/constants';
 import { audioEngine } from './audio/engine';
 import {
+  formatLiveErrorMessage,
   stripFileExtension,
   validateAudioFile,
   type LibraryFilter,
@@ -19,12 +19,12 @@ import type {
   AppView,
   EqBandId,
   EqGains,
+  LiveInputSnapshot,
   PlaybackSnapshot,
   RepeatMode,
   SpatialPreset,
   SpatialSettings,
   TrackItem,
-  WallpaperId,
 } from './types/audio';
 import { readStorage, writeStorage } from './utils/storage';
 import { CoverArt } from './components/CoverArt';
@@ -32,11 +32,10 @@ import { LibraryPanel } from './components/LibraryPanel';
 import { PresetsView } from './components/PresetsView';
 import { SpatialMotionStrip } from './components/SpatialMotionStrip';
 import { SpatialOrbitDisplay } from './components/SpatialOrbitDisplay';
-import { SpatialRack } from './components/SpatialRack';
+import { SpatialRack, type StudioTab } from './components/SpatialRack';
 import { SpectrumBar } from './components/SpectrumBar';
 import { TopBar } from './components/TopBar';
 import { TransportBar } from './components/TransportBar';
-import { WallpaperBackdrop } from './components/WallpaperBackdrop';
 
 interface Notice {
   tone: 'info' | 'error';
@@ -45,16 +44,12 @@ interface Notice {
 
 export default function App() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const mobileStudioRef = useRef<HTMLDivElement | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
 
   const [activeView, setActiveView] = useState<AppView>('stage');
-  const [mobileRackOpen, setMobileRackOpen] = useState(false);
+  const [studioTab, setStudioTab] = useState<StudioTab>('spatial');
   const [isDraggingFile, setIsDraggingFile] = useState(false);
-
-  const [wallpaper, setWallpaper] = useState<WallpaperId>(() => {
-    const saved = readStorage<string>(STORAGE_KEYS.wallpaper, 'aurora');
-    return WALLPAPERS.some((w) => w.id === saved) ? (saved as WallpaperId) : 'aurora';
-  });
 
   const [tracks, setTracks] = useState<TrackItem[]>(BUILT_IN_TRACKS);
   const [currentTrackId, setCurrentTrackId] = useState<string>(BUILT_IN_TRACKS[0].id);
@@ -76,15 +71,18 @@ export default function App() {
       ...DEFAULT_SPATIAL,
       ...readStorage<Partial<SpatialSettings>>(STORAGE_KEYS.spatial, {}),
     };
-    // Ensure automated 16D motion runs smoothly since manual circle touch mode is removed
     if (loaded.pattern === 'manual') {
-      loaded.pattern = 'helix';
+      loaded.pattern = 'jumping';
     }
     if (!REVERB_SPACES.some((s) => s.id === loaded.reverbSpace)) {
       loaded.reverbSpace = 'concert';
     }
-    loaded.jumpAmount = Number.isFinite(loaded.jumpAmount) ? loaded.jumpAmount : DEFAULT_SPATIAL.jumpAmount;
-    loaded.jumpRate = Number.isFinite(loaded.jumpRate) ? loaded.jumpRate : DEFAULT_SPATIAL.jumpRate;
+    loaded.jumpAmount = Number.isFinite(loaded.jumpAmount)
+      ? loaded.jumpAmount
+      : DEFAULT_SPATIAL.jumpAmount;
+    loaded.jumpRate = Number.isFinite(loaded.jumpRate)
+      ? loaded.jumpRate
+      : DEFAULT_SPATIAL.jumpRate;
     return loaded;
   });
 
@@ -106,24 +104,24 @@ export default function App() {
   const [isExporting, setIsExporting] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
 
-  const [playback, setPlayback] = useState<PlaybackSnapshot>(() =>
-    audioEngine.getSnapshot(),
-  );
+  const [playback, setPlayback] = useState<PlaybackSnapshot>(() => audioEngine.getSnapshot());
+  const [live, setLive] = useState<LiveInputSnapshot>(() => audioEngine.getLiveSnapshot());
+  const isAudioActive = playback.isPlaying || live.source !== 'off';
 
-  const allPresets = useMemo(
-    () => [...BUILT_IN_PRESETS, ...customPresets],
-    [customPresets],
-  );
+  const allPresets = useMemo(() => [...BUILT_IN_PRESETS, ...customPresets], [customPresets]);
 
   const currentTrack = useMemo(
     () => tracks.find((t) => t.id === currentTrackId) ?? tracks[0],
     [tracks, currentTrackId],
   );
 
+  const is8D = spatial.pattern === 'circle' || spatial.pattern === 'pendulum';
+  const spatialModeLabel = is8D ? '8D' : '16D';
+
   const showNotice = useCallback((message: string, tone: Notice['tone'] = 'info') => {
     setNotice({ message, tone });
     if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
-    noticeTimerRef.current = window.setTimeout(() => setNotice(null), 4200);
+    noticeTimerRef.current = window.setTimeout(() => setNotice(null), 3600);
   }, []);
 
   const tracksRef = useRef(tracks);
@@ -142,6 +140,7 @@ export default function App() {
     audioEngine.loadTrack(currentTrack, false);
 
     const unsubscribe = audioEngine.subscribe(setPlayback);
+    const unsubscribeLive = audioEngine.subscribeLive(setLive);
     audioEngine.setOnEnded(() => {
       const list = tracksRef.current;
       if (list.length === 0) return;
@@ -177,14 +176,11 @@ export default function App() {
 
     return () => {
       unsubscribe();
+      unsubscribeLive();
       audioEngine.setOnEnded(() => {});
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  useEffect(() => {
-    writeStorage(STORAGE_KEYS.wallpaper, wallpaper);
-  }, [wallpaper]);
 
   useEffect(() => {
     writeStorage(STORAGE_KEYS.favorites, Array.from(favoriteIds));
@@ -196,12 +192,10 @@ export default function App() {
 
   useEffect(() => {
     writeStorage(STORAGE_KEYS.spatial, spatial);
-    audioEngine.updateSpatial(spatial);
   }, [spatial]);
 
   useEffect(() => {
     writeStorage(STORAGE_KEYS.eq, eq);
-    audioEngine.updateEq(eq);
   }, [eq]);
 
   useEffect(() => {
@@ -210,7 +204,6 @@ export default function App() {
 
   useEffect(() => {
     writeStorage(STORAGE_KEYS.volume, volume);
-    audioEngine.setVolume(volume);
   }, [volume]);
 
   useEffect(() => {
@@ -340,7 +333,7 @@ export default function App() {
         setCurrentTrackId(newTrack.id);
         audioEngine.loadTrack(newTrack, true);
         setActiveView('stage');
-        showNotice(`Loaded "${newTrack.title}" into 16D stage.`);
+        showNotice(`Loaded "${newTrack.title}" into Sound Studio.`);
       } catch {
         showNotice('Could not decode this audio file. Try an MP3 or WAV track.', 'error');
       } finally {
@@ -350,26 +343,39 @@ export default function App() {
     [showNotice],
   );
 
+  // Zero-React-lag live parameter handlers: audio updates synchronously BEFORE React re-renders
   const handleUpdateSpatial = useCallback((patch: Partial<SpatialSettings>) => {
+    audioEngine.updateSpatialLive(patch);
     setActivePresetId(null);
     setSpatial((prev) => ({ ...prev, ...patch }));
   }, []);
 
   const handleUpdateEq = useCallback((band: EqBandId, value: number) => {
+    audioEngine.updateEqBandLive(band, value);
     setActivePresetId(null);
     setEq((prev) => ({ ...prev, [band]: value }));
   }, []);
 
-  const handleResetEq = useCallback(() => {
+  const handleApplyEqCurve = useCallback((gains: EqGains) => {
+    audioEngine.updateEq(gains);
     setActivePresetId(null);
-    setEq({ sub: 0, bass: 0, mid: 0, presence: 0, air: 0 });
+    setEq({ ...gains });
+  }, []);
+
+  const handleResetEq = useCallback(() => {
+    const flat: EqGains = { sub: 0, bass: 0, mid: 0, presence: 0, air: 0 };
+    audioEngine.updateEq(flat);
+    setActivePresetId(null);
+    setEq(flat);
   }, []);
 
   const handleResetSpatial = useCallback(() => {
+    audioEngine.updateSpatial({ ...DEFAULT_SPATIAL });
+    audioEngine.updateEq({ ...DEFAULT_EQ });
     setActivePresetId(BUILT_IN_PRESETS[0].id);
     setSpatial({ ...DEFAULT_SPATIAL });
     setEq({ ...DEFAULT_EQ });
-    showNotice('Stage reset to 16D Studio Orbit.');
+    showNotice('Sound Studio reset to 16D default.');
   }, [showNotice]);
 
   const handleApplyPreset = useCallback(
@@ -378,10 +384,12 @@ export default function App() {
         ...DEFAULT_SPATIAL,
         ...preset.spatial,
       };
-      if (nextSpatial.pattern === 'manual') nextSpatial.pattern = 'helix';
+      if (nextSpatial.pattern === 'manual') nextSpatial.pattern = 'jumping';
       if (!REVERB_SPACES.some((s) => s.id === nextSpatial.reverbSpace)) {
         nextSpatial.reverbSpace = 'concert';
       }
+      audioEngine.updateSpatial(nextSpatial);
+      audioEngine.updateEq(preset.eq);
       setSpatial(nextSpatial);
       setEq({ ...preset.eq });
       setActivePresetId(preset.id);
@@ -394,7 +402,7 @@ export default function App() {
     (preset: SpatialPreset) => {
       setCustomPresets((prev) => [preset, ...prev]);
       setActivePresetId(preset.id);
-      showNotice(`Saved "${preset.name}" to your profiles.`);
+      showNotice(`Saved "${preset.name}".`);
     },
     [showNotice],
   );
@@ -429,6 +437,37 @@ export default function App() {
     }
   }, [currentTrack, isExporting, showNotice]);
 
+  const handleStartLiveMic = useCallback(async () => {
+    try {
+      await audioEngine.startLiveMic();
+      showNotice('Live Mic active in 16D — wear headphones.');
+    } catch (err) {
+      showNotice(formatLiveErrorMessage('mic', err), 'error');
+    }
+  }, [showNotice]);
+
+  const handleStartLiveTab = useCallback(async () => {
+    try {
+      await audioEngine.startLiveTab();
+      showNotice('Live Tab Audio active in 16D.');
+    } catch (err) {
+      showNotice(formatLiveErrorMessage('tab', err), 'error');
+    }
+  }, [showNotice]);
+
+  const handleStopLive = useCallback(() => {
+    audioEngine.stopLive();
+    showNotice('Live stream stopped.');
+  }, [showNotice]);
+
+  const handleLiveInputGainChange = useCallback((gain: number) => {
+    audioEngine.setLiveInputGain(gain);
+  }, []);
+
+  const handleToggleEchoGuard = useCallback(() => {
+    audioEngine.setLiveEchoGuard(!live.echoGuard);
+  }, [live.echoGuard]);
+
   const activeReverbLabel =
     REVERB_SPACES.find((s) => s.id === spatial.reverbSpace)?.label ?? 'Concert Hall';
 
@@ -436,7 +475,7 @@ export default function App() {
     <div
       data-playing={playback.isPlaying ? 'true' : 'false'}
       data-spatial={spatial.enabled ? 'on' : 'off'}
-      className="relative h-screen flex flex-col overflow-hidden bg-[#070B10] text-[#F4F3F0]"
+      className="relative h-screen flex flex-col overflow-hidden bg-[#F3F6FD] text-[#0F172A]"
       onDragOver={(e) => {
         e.preventDefault();
         setIsDraggingFile(true);
@@ -450,10 +489,16 @@ export default function App() {
         void handleImportFiles(e.dataTransfer.files);
       }}
     >
-      {/* Full-bleed atmospheric wallpaper */}
-      <WallpaperBackdrop wallpaper={wallpaper} />
+      {/* Soft atmospheric studio radial wash */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-0"
+        style={{
+          background:
+            'radial-gradient(60% 45% at 15% 0%, rgba(219, 234, 254, 0.72) 0%, rgba(243, 246, 253, 0) 70%), radial-gradient(50% 40% at 92% 10%, rgba(224, 231, 255, 0.6) 0%, rgba(243, 246, 253, 0) 70%)',
+        }}
+      />
 
-      {/* Hidden native file input */}
       <input
         ref={fileInputRef}
         type="file"
@@ -462,153 +507,178 @@ export default function App() {
         onChange={(e) => void handleImportFiles(e.target.files)}
       />
 
-      {/* Drag & drop overlay */}
       {isDraggingFile && (
-        <div className="fixed inset-0 z-50 bg-[#080A0E]/85 backdrop-blur-sm flex items-center justify-center p-6 pointer-events-none">
-          <div className="border-2 border-dashed border-[#E09145] rounded-2xl px-10 py-12 text-center bg-[#141418]">
-            <p className="font-display text-xl font-semibold text-[#F4F3F0] mb-1">
+        <div className="fixed inset-0 z-50 bg-[#0F172A]/40 backdrop-blur-sm flex items-center justify-center p-6 pointer-events-none">
+          <div className="border-2 border-dashed border-[#2563EB] rounded-3xl px-10 py-12 text-center bg-white shadow-2xl">
+            <p className="font-display text-xl font-semibold text-[#0F172A] mb-1">
               Drop audio file to enter 16D
             </p>
-            <p className="text-sm text-[#8E8D96]">Supports MP3, WAV, M4A, OGG, and FLAC</p>
+            <p className="text-sm text-[#64748B]">Supports MP3, WAV, M4A, OGG, and FLAC</p>
           </div>
         </div>
       )}
 
-      {/* Top Bar */}
       <TopBar
         activeView={activeView}
         onChangeView={setActiveView}
         onTriggerUpload={() => fileInputRef.current?.click()}
       />
 
-      {/* Toast Notice */}
       {notice && (
         <div
           role={notice.tone === 'error' ? 'alert' : 'status'}
-          className={`fixed bottom-24 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-lg text-xs font-medium border shadow-lg backdrop-blur-md pointer-events-none ${
+          className={`fixed bottom-20 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-xl text-xs font-semibold shadow-lg pointer-events-none ${
             notice.tone === 'error'
-              ? 'bg-[#261914]/90 border-[#D97706] text-[#FDE68A]'
-              : 'bg-[#12151C]/90 border-white/15 text-[#F4F3F0]'
+              ? 'bg-[#FEF2F2] border border-[#FECACA] text-[#B91C1C]'
+              : 'bg-[#0F172A] text-white'
           }`}
         >
           {notice.message}
         </div>
       )}
 
-      {/* Main Content Workspace */}
       <main className="relative z-10 flex-1 min-h-0 overflow-hidden">
         {activeView === 'stage' && (
-          <div className="h-full max-w-[1440px] mx-auto px-4 sm:px-8 py-4 lg:py-5 grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-5 lg:gap-7 overflow-y-auto lg:overflow-hidden aura-scroll">
-            {/* Left / Center: Full-Bleed Now Playing Hero */}
+          <div className="h-full max-w-[1440px] mx-auto px-4 sm:px-7 py-4 lg:py-5 grid grid-cols-1 lg:grid-cols-[1fr_410px] auto-rows-max lg:auto-rows-fr gap-5 lg:gap-6 overflow-y-auto lg:overflow-hidden aura-scroll">
+            {/* Left / Center Stage */}
             <section
-              aria-label="Now playing 16D stage"
-              className="flex flex-col justify-between min-h-0 lg:overflow-y-auto aura-scroll lg:pr-2 gap-3"
+              aria-label="Sound Studio stage"
+              className="flex flex-col lg:min-h-0 lg:overflow-y-auto aura-scroll lg:pr-1 gap-4"
             >
-              {/* Top Utility Strip: Headphones hint + Wallpaper Selector */}
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2 text-xs text-[#C5C4CD]">
-                  <Headphones className="w-3.5 h-3.5 text-[#E09145]" aria-hidden="true" />
-                  <span>Live 16D spatial audio · best with headphones</span>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-[#9A99A3]">Wallpaper</span>
-                  <div
-                    role="group"
-                    aria-label="Choose wallpaper"
-                    className="flex items-center gap-1.5"
-                  >
-                    {WALLPAPERS.map((wp) => {
-                      const active = wallpaper === wp.id;
-                      return (
-                        <button
-                          key={wp.id}
-                          type="button"
-                          onClick={() => setWallpaper(wp.id)}
-                          aria-label={`Set ${wp.label} wallpaper`}
-                          aria-pressed={active}
-                          title={wp.label}
-                          className={`px-2.5 py-1 text-[11px] font-medium rounded-md border transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E09145] ${
-                            active
-                              ? 'bg-[#E09145]/20 text-[#F4F3F0] border-[#E09145]'
-                              : 'bg-white/5 text-[#A7A6B0] border-white/10 hover:text-[#F4F3F0] hover:border-white/25'
-                          }`}
-                        >
-                          {wp.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-
-              {/* Hero Album Art & Track Details */}
-              <div className="flex flex-col sm:flex-row items-start sm:items-end gap-6 sm:gap-8">
-                <CoverArt
-                  motif={currentTrack.motif}
-                  title={currentTrack.title}
-                  size="xl"
-                />
-
-                <div className="flex-1 min-w-0 space-y-4">
-                  <div className="space-y-1.5">
-                    <h1 className="font-display text-3xl sm:text-5xl font-semibold tracking-tight text-[#F4F3F0] leading-tight">
+              {/* Compact Hero Track Card */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-3xl bg-white p-4 sm:p-5 border border-[#E2E8F0]/90 shadow-[0_6px_26px_-14px_rgba(37,99,235,0.14)]">
+                <div className="flex items-center gap-4 min-w-0">
+                  <CoverArt motif={currentTrack.motif} title={currentTrack.title} size="lg" />
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex items-center gap-1.5 text-xs font-medium text-[#2563EB]">
+                      <Headphones className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span className="truncate">Best with headphones</span>
+                    </div>
+                    <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-[#0F172A] truncate leading-tight">
                       {currentTrack.title}
                     </h1>
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-[#C5C4CD]">
-                      <span>{currentTrack.artist}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{currentTrack.category}</span>
-                      <span aria-hidden="true">·</span>
-                      <span className="font-mono text-xs tabular-nums">
-                        {currentTrack.bpm} BPM
-                      </span>
-                      <span className="hidden sm:inline" aria-hidden="true">
-                        ·
-                      </span>
-                      <span className="hidden sm:inline text-xs">{activeReverbLabel}</span>
-                    </div>
+                    <p className="text-xs text-[#64748B] truncate">
+                      {currentTrack.artist} · {currentTrack.bpm} BPM · {activeReverbLabel}
+                    </p>
                   </div>
+                </div>
 
-                  {/* Hero Actions */}
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => audioEngine.togglePlay()}
-                      className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold rounded-lg bg-[#E09145] hover:bg-[#EA9F57] text-[#0C0C0E] transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F4F3F0]"
-                    >
-                      {playback.isPlaying ? (
-                        <Pause className="w-4 h-4 fill-[#0C0C0E]" aria-hidden="true" />
-                      ) : (
-                        <Play className="w-4 h-4 fill-[#0C0C0E] translate-x-[1px]" aria-hidden="true" />
-                      )}
-                      {playback.isPlaying ? 'Pause' : 'Play 16D'}
-                    </button>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => audioEngine.togglePlay()}
+                    className="inline-flex items-center justify-center gap-2 px-5 min-h-[44px] text-sm font-semibold rounded-2xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white shadow-sm shadow-[#2563EB]/25 transition-colors whitespace-nowrap"
+                  >
+                    {playback.isPlaying ? (
+                      <Pause className="w-4 h-4 fill-white" aria-hidden="true" />
+                    ) : (
+                      <Play className="w-4 h-4 fill-white translate-x-[1px]" aria-hidden="true" />
+                    )}
+                    {playback.isPlaying ? 'Pause' : `Play ${spatialModeLabel}`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStudioTab('live');
+                      setActiveView('stage');
+                      if (window.innerWidth < 1024) {
+                        window.requestAnimationFrame(() => {
+                          mobileStudioRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        });
+                      }
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-4 min-h-[44px] text-xs font-semibold rounded-2xl transition-colors whitespace-nowrap ${
+                      live.source !== 'off'
+                        ? 'bg-[#FEF2F2] text-[#DC2626] border border-[#FECACA]'
+                        : 'bg-[#EEF3FE] hover:bg-[#DCE7FD] text-[#2563EB]'
+                    }`}
+                  >
+                    <Radio className="w-3.5 h-3.5" aria-hidden="true" />
+                    {live.source !== 'off' ? 'Live On' : 'Live'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveView('library')}
+                    className="px-4 min-h-[44px] text-xs font-semibold rounded-2xl bg-[#F1F5F9] hover:bg-[#E2E8F0] text-[#334155] transition-colors whitespace-nowrap"
+                  >
+                    Queue
+                  </button>
+                </div>
+              </div>
 
-                    <button
-                      type="button"
-                      onClick={() => setActiveView('library')}
-                      className="px-4 py-2.5 text-sm font-medium rounded-lg bg-white/8 hover:bg-white/14 text-[#F4F3F0] border border-white/15 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E09145]"
-                    >
-                      Browse Queue
-                    </button>
+              {/* 360° Spatial Audio Live Read-Only Orbit Card + Motion Readout */}
+              <div className="grid grid-cols-1 md:grid-cols-[1.1fr_1fr] gap-4 items-stretch">
+                <SpatialOrbitDisplay
+                  spatial={spatial}
+                  isPlaying={isAudioActive}
+                  onToggleEnabled={() => handleUpdateSpatial({ enabled: !spatial.enabled })}
+                />
+                <div className="flex flex-col gap-3.5 min-h-0">
+                  <SpatialMotionStrip
+                    spatial={spatial}
+                    position={playback.position}
+                    isPlaying={isAudioActive}
+                  />
 
-                    <button
-                      type="button"
-                      onClick={() => setMobileRackOpen(true)}
-                      aria-label="Open spatial controls and equalizer"
-                      className="lg:hidden inline-flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium rounded-lg bg-white/8 hover:bg-white/14 text-[#F4F3F0] border border-white/15 transition-colors whitespace-nowrap"
-                    >
-                      <SlidersHorizontal className="w-4 h-4 text-[#E09145]" aria-hidden="true" />
-                      16D Controls
-                    </button>
+                  <div className="flex-1 flex flex-col justify-between rounded-2xl bg-white px-4 py-3.5 border border-[#E2E8F0]/80 shadow-[0_4px_20px_-10px_rgba(15,23,42,0.08)] space-y-2 min-h-[118px]">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium text-[#475569]">
+                        {live.source !== 'off'
+                          ? `Live ${live.source === 'mic' ? 'Mic' : 'Tab'} Spectrum`
+                          : 'Live Spectrum'}
+                      </span>
+                      <span className="font-mono tabular-nums text-[#64748B]">
+                        {playback.position.azimuthDeg}° · {spatial.speedRpm.toFixed(1)} RPM
+                      </span>
+                    </div>
+                    <div className="flex-1 flex items-end pt-2">
+                      <SpectrumBar
+                        isPlaying={isAudioActive}
+                        spatialEnabled={spatial.enabled}
+                      />
+                    </div>
                   </div>
                 </div>
               </div>
 
-              {/* Quick 16D Sound Profiles */}
+              {/* Mobile Inline Sound Studio (no hidden drawer needed for live adjustments) */}
+              <div
+                ref={mobileStudioRef}
+                className="lg:hidden shrink-0 rounded-3xl bg-white border border-[#E2E8F0] shadow-[0_6px_26px_-14px_rgba(37,99,235,0.14)] overflow-hidden scroll-mt-3"
+              >
+                <SpatialRack
+                  spatial={spatial}
+                  eq={eq}
+                  live={live}
+                  isExporting={isExporting}
+                  activeTab={studioTab}
+                  onTabChange={setStudioTab}
+                  onUpdateSpatial={handleUpdateSpatial}
+                  onUpdateEq={handleUpdateEq}
+                  onApplyEqCurve={handleApplyEqCurve}
+                  onResetEq={handleResetEq}
+                  onResetSpatial={handleResetSpatial}
+                  onExportWav={() => void handleExportWav()}
+                  onStartLiveMic={() => void handleStartLiveMic()}
+                  onStartLiveTab={() => void handleStartLiveTab()}
+                  onStopLive={handleStopLive}
+                  onLiveInputGainChange={handleLiveInputGainChange}
+                  onToggleEchoGuard={handleToggleEchoGuard}
+                />
+              </div>
+
+              {/* Sound Profile Quick Row */}
               <div className="space-y-2">
-                <span className="text-xs text-[#A7A6B0]">Sound Profile</span>
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-[#475569]">Sound Profile</span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveView('presets')}
+                    className="text-xs font-medium text-[#2563EB] hover:underline"
+                  >
+                    All presets
+                  </button>
+                </div>
                 <div className="flex items-center gap-2 overflow-x-auto pb-1 aura-scroll">
                   {BUILT_IN_PRESETS.slice(0, 6).map((preset) => {
                     const active = activePresetId === preset.id;
@@ -617,10 +687,10 @@ export default function App() {
                         key={preset.id}
                         type="button"
                         onClick={() => handleApplyPreset(preset)}
-                        className={`px-3.5 py-2 text-xs font-medium rounded-lg border whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E09145] ${
+                        className={`px-3.5 py-2 text-xs font-semibold rounded-xl border whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] ${
                           active
-                            ? 'bg-[#E09145]/20 text-[#F4F3F0] border-[#E09145]'
-                            : 'bg-white/5 text-[#C5C4CD] border-white/10 hover:text-[#F4F3F0] hover:border-white/25'
+                            ? 'bg-[#EEF3FE] text-[#2563EB] border-[#2563EB]'
+                            : 'bg-white text-[#475569] border-[#E2E8F0] hover:border-[#93C5FD]'
                         }`}
                       >
                         {preset.name}
@@ -630,40 +700,14 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Read-Only Live 16D Orbit Visual + Linear Telemetry Strip */}
-              <div className="grid grid-cols-1 md:grid-cols-[1.08fr_1fr] gap-4 items-stretch">
-                <SpatialOrbitDisplay spatial={spatial} isPlaying={playback.isPlaying} />
-                <div className="flex flex-col justify-center">
-                  <SpatialMotionStrip
-                    spatial={spatial}
-                    position={playback.position}
-                    isPlaying={playback.isPlaying}
-                  />
-                </div>
-              </div>
-
-              {/* Live Frequency Spectrum */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between text-xs text-[#A7A6B0]">
-                  <span>Live Spectrum</span>
-                  <span className="font-mono tabular-nums">
-                    {playback.position.azimuthDeg}° · {spatial.speedRpm.toFixed(1)} RPM
-                  </span>
-                </div>
-                <SpectrumBar
-                  isPlaying={playback.isPlaying}
-                  spatialEnabled={spatial.enabled}
-                />
-              </div>
-
-              {/* Compact Up Next Horizontal Strip */}
-              <div className="pt-2 space-y-2.5">
+              {/* Up Next Track Strip */}
+              <div className="space-y-2 pb-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-medium text-[#C5C4CD]">Up Next</span>
+                  <span className="text-xs font-semibold text-[#475569]">Up Next</span>
                   <button
                     type="button"
                     onClick={() => setActiveView('library')}
-                    className="text-xs text-[#A7A6B0] hover:text-[#E09145] transition-colors"
+                    className="text-xs font-medium text-[#64748B] hover:text-[#2563EB]"
                   >
                     View all
                   </button>
@@ -676,24 +720,22 @@ export default function App() {
                         key={track.id}
                         type="button"
                         onClick={() => handleSelectTrack(track)}
-                        className={`flex items-center gap-2.5 p-2 rounded-lg border text-left transition-colors min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E09145] ${
+                        className={`flex items-center gap-2.5 p-2 rounded-2xl border text-left transition-colors min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] ${
                           isCurrent
-                            ? 'bg-[#E09145]/15 border-[#E09145]/60'
-                            : 'bg-white/5 border-white/10 hover:bg-white/10'
+                            ? 'bg-[#EEF3FE] border-[#2563EB]'
+                            : 'bg-white border-[#E2E8F0] hover:border-[#93C5FD]'
                         }`}
                       >
                         <CoverArt motif={track.motif} title={track.title} size="sm" />
                         <div className="min-w-0 flex-1">
                           <p
-                            className={`text-xs font-medium truncate ${
-                              isCurrent ? 'text-[#E09145]' : 'text-[#F4F3F0]'
+                            className={`text-xs font-semibold truncate ${
+                              isCurrent ? 'text-[#2563EB]' : 'text-[#0F172A]'
                             }`}
                           >
                             {track.title}
                           </p>
-                          <p className="text-[11px] text-[#9A99A3] truncate">
-                            {track.category}
-                          </p>
+                          <p className="text-[11px] text-[#64748B] truncate">{track.category}</p>
                         </div>
                       </button>
                     );
@@ -702,17 +744,26 @@ export default function App() {
               </div>
             </section>
 
-            {/* Right: Frosted Floating 16D Spatial & EQ Console */}
-            <div className="hidden lg:flex flex-col min-h-0 rounded-2xl border border-white/12 bg-[#0B0D12]/65 backdrop-blur-xl overflow-hidden shadow-2xl shadow-black/40">
+            {/* Right Desktop Column: Tabbed Porcelain Sound Studio */}
+            <div className="hidden lg:flex flex-col min-h-0 rounded-3xl border border-[#E2E8F0] bg-[#F8FAFF]/95 overflow-hidden shadow-[0_10px_36px_-18px_rgba(37,99,235,0.18)]">
               <SpatialRack
                 spatial={spatial}
                 eq={eq}
+                live={live}
                 isExporting={isExporting}
+                activeTab={studioTab}
+                onTabChange={setStudioTab}
                 onUpdateSpatial={handleUpdateSpatial}
                 onUpdateEq={handleUpdateEq}
+                onApplyEqCurve={handleApplyEqCurve}
                 onResetEq={handleResetEq}
                 onResetSpatial={handleResetSpatial}
                 onExportWav={() => void handleExportWav()}
+                onStartLiveMic={() => void handleStartLiveMic()}
+                onStartLiveTab={() => void handleStartLiveTab()}
+                onStopLive={handleStopLive}
+                onLiveInputGainChange={handleLiveInputGainChange}
+                onToggleEchoGuard={handleToggleEchoGuard}
               />
             </div>
           </div>
@@ -754,45 +805,8 @@ export default function App() {
             />
           </div>
         )}
-
-        {/* Mobile Spatial Controls Slide-Over Sheet */}
-        {mobileRackOpen && (
-          <div
-            className="lg:hidden fixed inset-0 z-50 flex justify-end bg-black/70 backdrop-blur-sm"
-            onClick={() => setMobileRackOpen(false)}
-          >
-            <div
-              className="w-full max-w-xs h-full bg-[#0D1016]/95 backdrop-blur-xl border-l border-white/12 flex flex-col"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex items-center justify-end px-3 pt-3">
-                <button
-                  type="button"
-                  onClick={() => setMobileRackOpen(false)}
-                  aria-label="Close spatial controls"
-                  className="w-9 h-9 flex items-center justify-center rounded-md text-[#9A99A3] hover:text-[#F4F3F0]"
-                >
-                  <X className="w-5 h-5" aria-hidden="true" />
-                </button>
-              </div>
-              <div className="flex-1 min-h-0">
-                <SpatialRack
-                  spatial={spatial}
-                  eq={eq}
-                  isExporting={isExporting}
-                  onUpdateSpatial={handleUpdateSpatial}
-                  onUpdateEq={handleUpdateEq}
-                  onResetEq={handleResetEq}
-                  onResetSpatial={handleResetSpatial}
-                  onExportWav={() => void handleExportWav()}
-                />
-              </div>
-            </div>
-          </div>
-        )}
       </main>
 
-      {/* Bottom Transport Deck */}
       <TransportBar
         track={currentTrack}
         isPlaying={playback.isPlaying}
@@ -804,6 +818,7 @@ export default function App() {
         volume={volume}
         muted={muted}
         spatialEnabled={spatial.enabled}
+        spatialModeLabel={spatialModeLabel}
         onTogglePlay={() => audioEngine.togglePlay()}
         onPrev={handlePrev}
         onNext={handleNext}
@@ -815,6 +830,8 @@ export default function App() {
         }
         onVolumeChange={(v) => {
           setMuted(false);
+          audioEngine.setMuted(false);
+          audioEngine.setVolume(v);
           setVolume(v);
         }}
         onToggleMute={() => setMuted((prev) => !prev)}
