@@ -1,6 +1,7 @@
-import { ArrowLeftRight, ChevronDown, Download, RotateCcw } from 'lucide-react';
-import { EQ_BANDS, REVERB_SPACES, SPATIAL_PATTERNS } from '../audio/constants';
-import type { EqBandId, EqGains, ReverbSpace, SpatialPattern, SpatialSettings } from '../types/audio';
+import { useMemo, useState } from 'react';
+import { ArrowLeftRight, Download, RotateCcw } from 'lucide-react';
+import { EQ_BANDS, REVERB_CATEGORIES, REVERB_SPACES, SPATIAL_PATTERNS } from '../audio/constants';
+import type { EqBandId, EqGains, ReverbCategory, ReverbSpace, SpatialPattern, SpatialSettings } from '../types/audio';
 
 interface SpatialRackProps {
   spatial: SpatialSettings;
@@ -59,6 +60,21 @@ export function SpatialRack({
   onResetSpatial,
   onExportWav,
 }: SpatialRackProps) {
+  const [reverbCategory, setReverbCategory] = useState<'All' | ReverbCategory>('All');
+
+  const activeChamber = useMemo(
+    () => REVERB_SPACES.find((s) => s.id === spatial.reverbSpace) ?? REVERB_SPACES[5],
+    [spatial.reverbSpace],
+  );
+
+  const visibleChambers = useMemo(
+    () =>
+      reverbCategory === 'All'
+        ? REVERB_SPACES
+        : REVERB_SPACES.filter((s) => s.category === reverbCategory),
+    [reverbCategory],
+  );
+
   return (
     <aside
       aria-label="16D spatial controls and equalizer"
@@ -107,7 +123,7 @@ export function SpatialRack({
           </button>
         </div>
 
-        <div className="grid grid-cols-5 gap-1">
+        <div className="grid grid-cols-3 gap-1.5">
           {SPATIAL_PATTERNS.map((pat) => {
             const active = spatial.pattern === pat.id;
             return (
@@ -118,7 +134,7 @@ export function SpatialRack({
                 aria-pressed={active}
                 disabled={!spatial.enabled}
                 onClick={() => onUpdateSpatial({ pattern: pat.id as SpatialPattern })}
-                className={`py-1.5 px-1 text-[11px] font-medium rounded-md border transition-colors whitespace-nowrap truncate disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E09145] ${
+                className={`py-1.5 px-2 text-[11px] font-medium rounded-md border transition-colors whitespace-nowrap truncate disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E09145] ${
                   active
                     ? 'bg-[#E09145]/20 text-[#E09145] border-[#E09145]/70'
                     : 'bg-white/5 text-[#B4B3BC] border-white/10 hover:text-[#F4F3F0] hover:border-white/25'
@@ -212,32 +228,94 @@ export function SpatialRack({
             disabled={!spatial.enabled}
             onChange={(v) => onUpdateSpatial({ echoMix: v })}
           />
+          <FaderRow
+            id="fader-jump-amount"
+            label="Jump Bounce"
+            valueLabel={`${Math.round((spatial.jumpAmount ?? 0.3) * 100)}%`}
+            value={spatial.jumpAmount ?? 0.3}
+            min={0}
+            max={1}
+            step={0.02}
+            disabled={!spatial.enabled}
+            onChange={(v) => onUpdateSpatial({ jumpAmount: v })}
+          />
+          <FaderRow
+            id="fader-jump-rate"
+            label="Jump Speed"
+            valueLabel={`${(spatial.jumpRate ?? 1.6).toFixed(1)}/s`}
+            value={spatial.jumpRate ?? 1.6}
+            min={0.5}
+            max={4.0}
+            step={0.1}
+            disabled={!spatial.enabled}
+            onChange={(v) => onUpdateSpatial({ jumpRate: v })}
+          />
         </div>
       </div>
 
-      {/* Acoustic Chamber Selector */}
-      <div className="space-y-1.5">
-        <label htmlFor="reverb-space-select" className="block text-xs font-medium text-[#C5C4CD]">
-          Acoustic Chamber
-        </label>
-        <div className="relative">
-          <select
-            id="reverb-space-select"
-            value={spatial.reverbSpace}
-            disabled={!spatial.enabled}
-            onChange={(e) => onUpdateSpatial({ reverbSpace: e.target.value as ReverbSpace })}
-            className="appearance-none w-full h-9 pl-3 pr-9 text-xs bg-[#141418] text-[#F4F3F0] border border-[#26262E] rounded-lg focus:outline-none focus:border-[#E09145] disabled:opacity-40 cursor-pointer"
-          >
-            {REVERB_SPACES.map((space) => (
-              <option key={space.id} value={space.id}>
-                {space.label}
-              </option>
-            ))}
-          </select>
-          <ChevronDown
-            className="w-4 h-4 text-[#8E8D96] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-            aria-hidden="true"
-          />
+      {/* Categorized 20-Chamber Live Reverb Picker */}
+      <div className="pt-2.5 border-t border-[#26262E] space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-medium text-[#F4F3F0]">Reverb Chambers</span>
+          <span className="font-mono text-[11px] text-[#E09145] truncate">
+            {activeChamber.label} · {activeChamber.durationSec.toFixed(1)}s
+          </span>
+        </div>
+
+        <div
+          role="tablist"
+          aria-label="Filter reverb categories"
+          className="flex items-center gap-1 overflow-x-auto pb-0.5 aura-scroll"
+        >
+          {REVERB_CATEGORIES.map((cat) => {
+            const active = reverbCategory === cat.id;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                disabled={!spatial.enabled}
+                onClick={() => setReverbCategory(cat.id)}
+                className={`px-2 py-1 text-[11px] font-medium rounded-md border whitespace-nowrap shrink-0 transition-colors disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E09145] ${
+                  active
+                    ? 'bg-[#E09145]/20 text-[#F4F3F0] border-[#E09145]/70'
+                    : 'bg-white/4 text-[#9A99A3] border-white/10 hover:text-[#F4F3F0]'
+                }`}
+              >
+                {cat.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div
+          data-testid="reverb-chamber-grid"
+          className="grid grid-cols-2 gap-1.5 max-h-[178px] overflow-y-auto pr-0.5 aura-scroll"
+        >
+          {visibleChambers.map((space) => {
+            const active = spatial.reverbSpace === space.id;
+            return (
+              <button
+                key={space.id}
+                type="button"
+                title={space.hint}
+                aria-pressed={active}
+                disabled={!spatial.enabled}
+                onClick={() => onUpdateSpatial({ reverbSpace: space.id as ReverbSpace })}
+                className={`flex items-center justify-between gap-1.5 px-2.5 py-2 text-left rounded-md border transition-colors min-w-0 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E09145] ${
+                  active
+                    ? 'bg-[#E09145]/20 text-[#F4F3F0] border-[#E09145]/80'
+                    : 'bg-white/4 text-[#C5C4CD] border-white/10 hover:bg-white/8 hover:text-[#F4F3F0]'
+                }`}
+              >
+                <span className="text-[11px] font-medium truncate">{space.label}</span>
+                <span className="font-mono text-[10px] text-[#8E8D96] shrink-0">
+                  {space.durationSec.toFixed(1)}s
+                </span>
+              </button>
+            );
+          })}
         </div>
       </div>
 

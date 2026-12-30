@@ -39,6 +39,8 @@ export const DEFAULT_SPATIAL: SpatialSettings = {
   manualZ: -0.6,
   manualY: 0.25,
   reverse: false,
+  jumpAmount: 0.3,
+  jumpRate: 1.6,
 };
 
 export const SPATIAL_PATTERNS: Array<{
@@ -48,24 +50,61 @@ export const SPATIAL_PATTERNS: Array<{
 }> = [
   { id: 'helix', label: 'Helix', hint: '360° orbit with overhead lift' },
   { id: 'circle', label: 'Orbit', hint: 'Smooth horizontal surround circle' },
-  { id: 'figure8', label: 'Figure 8', hint: 'Cross-ear infinity sweep' },
+  { id: 'jumping', label: 'Jump', hint: 'Bouncy ear-to-ear vertical leaps' },
+  { id: 'figure8', label: 'Fig 8', hint: 'Cross-ear infinity sweep' },
   { id: 'pendulum', label: 'Arc', hint: 'Wide left-right stereo swing' },
   { id: 'breathing', label: 'Pulse', hint: 'Close-to-far radial zoom' },
+];
+
+export const REVERB_CATEGORIES: Array<{
+  id: 'All' | 'Room' | 'Hall' | 'Echo' | 'FX';
+  label: string;
+}> = [
+  { id: 'All', label: 'All (20)' },
+  { id: 'Room', label: 'Room' },
+  { id: 'Hall', label: 'Hall' },
+  { id: 'Echo', label: 'Echo' },
+  { id: 'FX', label: 'FX' },
 ];
 
 export const REVERB_SPACES: Array<{
   id: ReverbSpace;
   label: string;
+  category: 'Room' | 'Hall' | 'Echo' | 'FX';
+  style: 'room' | 'hall' | 'plate' | 'spring' | 'tunnel' | 'shimmer' | 'gated' | 'reverse';
   durationSec: number;
   decay: number;
   preDelaySec: number;
   damping: number;
+  hint: string;
 }> = [
-  { id: 'studio', label: 'Studio', durationSec: 1.1, decay: 3.2, preDelaySec: 0.012, damping: 0.55 },
-  { id: 'concert', label: 'Concert Hall', durationSec: 2.5, decay: 2.3, preDelaySec: 0.028, damping: 0.42 },
-  { id: 'cathedral', label: 'Cathedral', durationSec: 4.2, decay: 1.7, preDelaySec: 0.045, damping: 0.3 },
-  { id: 'tunnel', label: 'Deep Tunnel', durationSec: 3.1, decay: 2.0, preDelaySec: 0.036, damping: 0.65 },
-  { id: 'openair', label: 'Open Air', durationSec: 1.6, decay: 2.9, preDelaySec: 0.018, damping: 0.7 },
+  // Room
+  { id: 'studio', label: 'Studio Booth', category: 'Room', style: 'room', durationSec: 0.9, decay: 3.6, preDelaySec: 0.008, damping: 0.58, hint: 'Tight vocal room' },
+  { id: 'bedroom', label: 'Cozy Bedroom', category: 'Room', style: 'room', durationSec: 1.2, decay: 3.1, preDelaySec: 0.012, damping: 0.65, hint: 'Soft intimate warmth' },
+  { id: 'woodroom', label: 'Wood Room', category: 'Room', style: 'room', durationSec: 1.6, decay: 2.8, preDelaySec: 0.016, damping: 0.52, hint: 'Acoustic timber sheen' },
+  { id: 'tiledbath', label: 'Tiled Room', category: 'Room', style: 'plate', durationSec: 1.5, decay: 2.4, preDelaySec: 0.01, damping: 0.18, hint: 'Bright lively slap' },
+  { id: 'club', label: 'Night Club', category: 'Room', style: 'room', durationSec: 2.1, decay: 2.5, preDelaySec: 0.022, damping: 0.62, hint: 'Punchy dark bass air' },
+
+  // Hall & Sacred
+  { id: 'concert', label: 'Concert Hall', category: 'Hall', style: 'hall', durationSec: 2.6, decay: 2.2, preDelaySec: 0.028, damping: 0.42, hint: 'Balanced wide stage' },
+  { id: 'opera', label: 'Grand Opera', category: 'Hall', style: 'hall', durationSec: 3.3, decay: 2.0, preDelaySec: 0.036, damping: 0.36, hint: 'Silky balcony bloom' },
+  { id: 'cathedral', label: 'Cathedral', category: 'Hall', style: 'hall', durationSec: 4.5, decay: 1.65, preDelaySec: 0.048, damping: 0.28, hint: 'Towering stone tail' },
+  { id: 'temple', label: 'Temple Dome', category: 'Hall', style: 'shimmer', durationSec: 5.0, decay: 1.55, preDelaySec: 0.052, damping: 0.34, hint: 'Sacred resonant dome' },
+  { id: 'arena', label: 'Stadium Arena', category: 'Hall', style: 'tunnel', durationSec: 4.2, decay: 1.8, preDelaySec: 0.068, damping: 0.48, hint: 'Massive crowd space' },
+
+  // Echo & Cavern
+  { id: 'tunnel', label: 'Deep Tunnel', category: 'Echo', style: 'tunnel', durationSec: 3.2, decay: 1.95, preDelaySec: 0.038, damping: 0.64, hint: 'Rolling corridor echo' },
+  { id: 'subway', label: 'Subway Vault', category: 'Echo', style: 'tunnel', durationSec: 2.8, decay: 2.1, preDelaySec: 0.03, damping: 0.44, hint: 'Metallic transit bounce' },
+  { id: 'cave', label: 'Deep Cave', category: 'Echo', style: 'tunnel', durationSec: 4.8, decay: 1.7, preDelaySec: 0.055, damping: 0.58, hint: 'Subterranean chamber' },
+  { id: 'canyon', label: 'Canyon Echo', category: 'Echo', style: 'tunnel', durationSec: 5.8, decay: 1.55, preDelaySec: 0.085, damping: 0.5, hint: 'Wide multi-tap valley' },
+  { id: 'openair', label: 'Open Air', category: 'Echo', style: 'room', durationSec: 1.8, decay: 2.9, preDelaySec: 0.02, damping: 0.72, hint: 'Breezy outdoor space' },
+
+  // FX & Creative
+  { id: 'plate', label: 'Vintage Plate', category: 'FX', style: 'plate', durationSec: 2.2, decay: 2.2, preDelaySec: 0.014, damping: 0.22, hint: 'Silky studio metal sheen' },
+  { id: 'spring', label: 'Retro Spring', category: 'FX', style: 'spring', durationSec: 1.9, decay: 2.35, preDelaySec: 0.008, damping: 0.32, hint: 'Bouncy analog coil verb' },
+  { id: 'shimmer', label: 'Shimmer', category: 'FX', style: 'shimmer', durationSec: 6.2, decay: 1.35, preDelaySec: 0.042, damping: 0.2, hint: 'Airy celestial dream tail' },
+  { id: 'gated', label: '80s Gated', category: 'FX', style: 'gated', durationSec: 0.75, decay: 1.25, preDelaySec: 0.006, damping: 0.34, hint: 'Hard-cutoff punchy bloom' },
+  { id: 'reverse', label: 'Reverse', category: 'FX', style: 'reverse', durationSec: 2.4, decay: 2.1, preDelaySec: 0.012, damping: 0.28, hint: 'Cinematic rising tail' },
 ];
 
 export const BUILT_IN_PRESETS: SpatialPreset[] = [
@@ -76,6 +115,31 @@ export const BUILT_IN_PRESETS: SpatialPreset[] = [
     isCustom: false,
     spatial: { ...DEFAULT_SPATIAL },
     eq: { ...DEFAULT_EQ },
+  },
+  {
+    id: 'preset-16d-jump',
+    name: '16D Jump Bounce',
+    description: 'High-energy ear-to-ear vertical jumping motion with deep sub-bass punch.',
+    isCustom: false,
+    spatial: {
+      enabled: true,
+      pattern: 'jumping',
+      speedRpm: 8.5,
+      radius: 3.1,
+      elevationDepth: 2.8,
+      reverbMix: 0.38,
+      reverbSpace: 'club',
+      echoMix: 0.24,
+      immersion: 1.0,
+      bassBoost: 6.5,
+      manualX: 0,
+      manualZ: -0.7,
+      manualY: 0,
+      reverse: false,
+      jumpAmount: 0.92,
+      jumpRate: 2.2,
+    },
+    eq: { sub: 4.5, bass: 3, mid: -0.5, presence: 2, air: 2.5 },
   },
   {
     id: 'preset-8d-classic',
@@ -97,6 +161,8 @@ export const BUILT_IN_PRESETS: SpatialPreset[] = [
       manualZ: -0.8,
       manualY: 0,
       reverse: false,
+      jumpAmount: 0,
+      jumpRate: 1.2,
     },
     eq: { sub: 1.5, bass: 1, mid: 0, presence: 2, air: 2.5 },
   },
@@ -112,7 +178,7 @@ export const BUILT_IN_PRESETS: SpatialPreset[] = [
       radius: 2.4,
       elevationDepth: 1.6,
       reverbMix: 0.3,
-      reverbSpace: 'studio',
+      reverbSpace: 'plate',
       echoMix: 0.22,
       immersion: 1.0,
       bassBoost: 3,
@@ -120,6 +186,8 @@ export const BUILT_IN_PRESETS: SpatialPreset[] = [
       manualZ: -0.7,
       manualY: 0,
       reverse: false,
+      jumpAmount: 0.25,
+      jumpRate: 1.5,
     },
     eq: { sub: 2, bass: 1.5, mid: -0.5, presence: 2, air: 3 },
   },
@@ -135,7 +203,7 @@ export const BUILT_IN_PRESETS: SpatialPreset[] = [
       radius: 3.1,
       elevationDepth: 1.4,
       reverbMix: 0.52,
-      reverbSpace: 'tunnel',
+      reverbSpace: 'canyon',
       echoMix: 0.28,
       immersion: 0.95,
       bassBoost: 7.5,
@@ -143,29 +211,33 @@ export const BUILT_IN_PRESETS: SpatialPreset[] = [
       manualZ: -0.7,
       manualY: 0,
       reverse: false,
+      jumpAmount: 0.45,
+      jumpRate: 1.1,
     },
     eq: { sub: 5.5, bass: 4, mid: -1, presence: 0.5, air: 1.5 },
   },
   {
     id: 'preset-cathedral',
-    name: 'Sacred Cathedral',
-    description: 'Slow meditative orbit suspended overhead in expansive stone acoustics.',
+    name: 'Cosmic Shimmer',
+    description: 'Expansive celestial orbit floating overhead in a shimmering dream tail.',
     isCustom: false,
     spatial: {
       enabled: true,
       pattern: 'helix',
-      speedRpm: 3.2,
+      speedRpm: 3.4,
       radius: 3.6,
       elevationDepth: 2.8,
-      reverbMix: 0.62,
-      reverbSpace: 'cathedral',
-      echoMix: 0.2,
-      immersion: 0.85,
+      reverbMix: 0.64,
+      reverbSpace: 'shimmer',
+      echoMix: 0.22,
+      immersion: 0.9,
       bassBoost: 2,
       manualX: 0,
       manualZ: -0.8,
       manualY: 0.5,
       reverse: false,
+      jumpAmount: 0.15,
+      jumpRate: 0.8,
     },
     eq: { sub: 1, bass: 0.5, mid: 0.5, presence: 1, air: 3.5 },
   },
@@ -181,7 +253,7 @@ export const BUILT_IN_PRESETS: SpatialPreset[] = [
       radius: 2.0,
       elevationDepth: 0.6,
       reverbMix: 0.22,
-      reverbSpace: 'studio',
+      reverbSpace: 'woodroom',
       echoMix: 0.1,
       immersion: 0.75,
       bassBoost: 1.5,
@@ -189,6 +261,8 @@ export const BUILT_IN_PRESETS: SpatialPreset[] = [
       manualZ: -0.8,
       manualY: 0,
       reverse: false,
+      jumpAmount: 0,
+      jumpRate: 1.0,
     },
     eq: { sub: 1, bass: 1.5, mid: 0.5, presence: 0.5, air: 1 },
   },

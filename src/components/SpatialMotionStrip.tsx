@@ -46,6 +46,16 @@ export function SpatialMotionStrip({
         ? `Overhead +${position.elevationDeg}°`
         : `Below ${position.elevationDeg}°`;
 
+  const jumpPct = spatial.enabled
+    ? Math.round(Math.max(0, Math.min(1, position.jumpPulse ?? 0)) * 100)
+    : 0;
+  const jumpLabel =
+    !spatial.enabled || (spatial.pattern !== 'jumping' && (spatial.jumpAmount ?? 0) <= 0.01)
+      ? 'Off'
+      : jumpPct < 10
+        ? 'Low'
+        : `Hop ${jumpPct}%`;
+
   return (
     <div
       data-testid="spatial-motion-strip"
@@ -86,12 +96,12 @@ export function SpatialMotionStrip({
         </div>
       </div>
 
-      {/* Front / Rear & Elevation compact twin meters */}
-      <div className="grid grid-cols-2 gap-5">
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-[11px]">
+      {/* Front / Rear, Elevation & Live Jump compact triple meters */}
+      <div className="grid grid-cols-3 gap-3.5 sm:gap-5">
+        <div className="space-y-1.5 min-w-0">
+          <div className="flex items-center justify-between gap-1 text-[11px]">
             <span className="text-[#9A99A3]">Depth</span>
-            <span className="font-mono tabular-nums text-[#F4F3F0]">{depthLabel}</span>
+            <span className="font-mono tabular-nums text-[#F4F3F0] truncate">{depthLabel}</span>
           </div>
           <div className="relative h-1 bg-white/12">
             <div
@@ -110,10 +120,10 @@ export function SpatialMotionStrip({
           </div>
         </div>
 
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-[11px]">
+        <div className="space-y-1.5 min-w-0">
+          <div className="flex items-center justify-between gap-1 text-[11px]">
             <span className="text-[#9A99A3]">Height</span>
-            <span className="font-mono tabular-nums text-[#F4F3F0]">{elevLabel}</span>
+            <span className="font-mono tabular-nums text-[#F4F3F0] truncate">{elevLabel}</span>
           </div>
           <div className="relative h-1 bg-white/12">
             <div
@@ -129,6 +139,26 @@ export function SpatialMotionStrip({
           <div className="flex justify-between font-mono text-[10px] text-[#8E8D96]">
             <span>Low</span>
             <span>High</span>
+          </div>
+        </div>
+
+        <div className="space-y-1.5 min-w-0">
+          <div className="flex items-center justify-between gap-1 text-[11px]">
+            <span className="text-[#9A99A3]">Jump</span>
+            <span className="font-mono tabular-nums text-[#F4F3F0] truncate">{jumpLabel}</span>
+          </div>
+          <div className="relative h-1 bg-white/12 overflow-hidden">
+            <div
+              aria-hidden="true"
+              className={`h-full transition-[width] duration-75 ${
+                isPlaying && spatial.enabled ? 'bg-[#E09145]' : 'bg-[#E09145]/55'
+              }`}
+              style={{ width: `${jumpPct}%` }}
+            />
+          </div>
+          <div className="flex justify-between font-mono text-[10px] text-[#8E8D96]">
+            <span>0%</span>
+            <span>100%</span>
           </div>
         </div>
       </div>

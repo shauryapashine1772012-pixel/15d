@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildWavBuffer,
   clamp,
+  computeJumpPulse,
   computeOrbitTrail,
   computePinnaCutoffHz,
   computeSpatialPosition,
@@ -14,7 +15,7 @@ import {
   stripFileExtension,
   validateAudioFile,
 } from './spatialMath';
-import { BUILT_IN_PRESETS, BUILT_IN_TRACKS, DEFAULT_EQ, DEFAULT_SPATIAL } from './constants';
+import { BUILT_IN_PRESETS, BUILT_IN_TRACKS, DEFAULT_EQ, DEFAULT_SPATIAL, REVERB_SPACES } from './constants';
 
 test('clamp constrains numbers and handles non-finite inputs', () => {
   assert.equal(clamp(5, 0, 10), 5);
@@ -144,4 +145,62 @@ test('buildWavBuffer encodes valid RIFF WAVE PCM16 header and byte size', () => 
   assert.equal(format, 'WAVE');
   assert.equal(view.getUint16(22, true), 2);
   assert.equal(view.getUint32(24, true), 44100);
+});
+
+test('computeJumpPulse stays normalized in [0, 1] and peaks at half-PI', () => {
+  assert.equal(computeJumpPulse(0), 0);
+  assert.equal(computeJumpPulse(Math.PI / 2), 1);
+  assert.equal(computeJumpPulse(Number.NaN), 0);
+  assert.ok(computeJumpPulse(Math.PI / 4) > 0.7);
+});
+
+test('computeSpatialPosition jumping pattern alternates ears with vertical leaps', () => {
+  const step0 = computeSpatialPosition(0, {
+    pattern: 'jumping',
+    radius: 3,
+    elevationDepth: 2.5,
+    jumpAmount: 0.9,
+    jumpPhaseRad: Math.PI * 0.5,
+  });
+  const step1 = computeSpatialPosition(0, {
+    pattern: 'jumping',
+    radius: 3,
+    elevationDepth: 2.5,
+    jumpAmount: 0.9,
+    jumpPhaseRad: Math.PI * 1.5,
+  });
+  assert.ok(step0.y > 1.5, 'Expected elevated leap at apex');
+  assert.ok(Math.sign(step0.x) !== Math.sign(step1.x) || Math.abs(step0.x - step1.x) > 1);
+  assert.ok((step0.jumpPulse ?? 0) > 0.8);
+});
+
+test('jumpAmount layers vertical hop onto non-jumping patterns', () => {
+  const base = computeSpatialPosition(0, {
+    pattern: 'circle',
+    radius: 3,
+    elevationDepth: 2,
+    jumpAmount: 0,
+    jumpPhaseRad: Math.PI / 2,
+  });
+  const boosted = computeSpatialPosition(0, {
+    pattern: 'circle',
+    radius: 3,
+    elevationDepth: 2,
+    jumpAmount: 0.8,
+    jumpPhaseRad: Math.PI / 2,
+  });
+  assert.ok(boosted.y > base.y, 'Expected jump bounce to lift elevation');
+});
+
+test('REVERB_SPACES contains 20 unique acoustic chambers across all styles', () => {
+  assert.equal(REVERB_SPACES.length, 20);
+  const ids = new Set(REVERB_SPACES.map((s) => s.id));
+  assert.equal(ids.size, 20);
+  const styles = ['room', 'hall', 'plate', 'spring', 'tunnel', 'shimmer', 'gated', 'reverse'] as const;
+  for (const style of styles) {
+    const ir = generateImpulseSamples(16000, 0.35, 2.0, 0.01, 0.4, style);
+    assert.equal(ir.left.length, 5600);
+    assert.ok(ir.left.every((v) => Number.isFinite(v)));
+    assert.ok(ir.right.every((v) => Number.isFinite(v)));
+  }
 });

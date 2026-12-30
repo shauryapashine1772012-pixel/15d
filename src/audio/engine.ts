@@ -30,8 +30,11 @@ export class AuraAudioEngine {
   private stereoPanner: StereoPannerNode | null = null;
   private stereoBlendGain: GainNode | null = null;
   private dryGain: GainNode | null = null;
-  private reverbNode: ConvolverNode | null = null;
-  private reverbGain: GainNode | null = null;
+  private reverbNodeA: ConvolverNode | null = null;
+  private reverbGainA: GainNode | null = null;
+  private reverbNodeB: ConvolverNode | null = null;
+  private reverbGainB: GainNode | null = null;
+  private activeReverbSlot: 'A' | 'B' = 'A';
   private delayLeft: DelayNode | null = null;
   private delayRight: DelayNode | null = null;
   private delayFbLeft: GainNode | null = null;
@@ -51,15 +54,19 @@ export class AuraAudioEngine {
   private isPlaying = false;
   private startCtxTime = 0;
   private pausedOffset = 0;
-  private duration = 48;
   private phaseRad = 0;
+  private jumpPhaseRad = 0;
+  private duration = 48;
   private lastFrameTime = 0;
   private rafId = 0;
   private volume = 0.82;
   private muted = false;
   private spatial: SpatialSettings = { ...DEFAULT_SPATIAL };
   private eq: EqGains = { ...DEFAULT_EQ };
-  private lastPosition: SpatialPosition = computeSpatialPosition(0, DEFAULT_SPATIAL);
+  private lastPosition: SpatialPosition = computeSpatialPosition(0, {
+    ...DEFAULT_SPATIAL,
+    jumpPhaseRad: 0,
+  });
 
   private listeners = new Set<Listener>();
   private onEndedCallback: (() => void) | null = null;
@@ -200,10 +207,14 @@ export class AuraAudioEngine {
     const stereoBlendGain = ctx.createGain();
     stereoBlendGain.gain.value = 0.45;
 
-    // Dry / Reverb / Cross-Ear Ping-Pong Echo buses
+    // Dry / Dual A/B Reverb (zero-click live chamber crossfade) / Cross-Ear Ping-Pong Echo buses
     const dryGain = ctx.createGain();
-    const reverbNode = ctx.createConvolver();
-    const reverbGain = ctx.createGain();
+    const reverbNodeA = ctx.createConvolver();
+    const reverbGainA = ctx.createGain();
+    reverbGainA.gain.value = 0;
+    const reverbNodeB = ctx.createConvolver();
+    const reverbGainB = ctx.createGain();
+    reverbGainB.gain.value = 0;
 
     const delayLeft = ctx.createDelay(1.0);
     delayLeft.delayTime.value = 0.21;
@@ -256,10 +267,15 @@ export class AuraAudioEngine {
     stereoPanner.connect(stereoBlendGain);
     stereoBlendGain.connect(compressor);
 
-    panner.connect(reverbNode);
-    stereoPanner.connect(reverbNode);
-    reverbNode.connect(reverbGain);
-    reverbGain.connect(compressor);
+    panner.connect(reverbNodeA);
+    stereoPanner.connect(reverbNodeA);
+    reverbNodeA.connect(reverbGainA);
+    reverbGainA.connect(compressor);
+
+    panner.connect(reverbNodeB);
+    stereoPanner.connect(reverbNodeB);
+    reverbNodeB.connect(reverbGainB);
+    reverbGainB.connect(compressor);
 
     // True ping-pong cross-ear echo: L delay feeds R delay and vice versa
     pinnaFilter.connect(delayLeft);
@@ -286,8 +302,11 @@ export class AuraAudioEngine {
     this.stereoPanner = stereoPanner;
     this.stereoBlendGain = stereoBlendGain;
     this.dryGain = dryGain;
-    this.reverbNode = reverbNode;
-    this.reverbGain = reverbGain;
+    this.reverbNodeA = reverbNodeA;
+    this.reverbGainA = reverbGainA;
+    this.reverbNodeB = reverbNodeB;
+    this.reverbGainB = reverbGainB;
+    this.activeReverbSlot = 'A';
     this.delayLeft = delayLeft;
     this.delayRight = delayRight;
     this.delayFbLeft = delayFbLeft;
@@ -299,7 +318,7 @@ export class AuraAudioEngine {
     this.masterGain = masterGain;
     this.analyser = analyser;
 
-    this.applyReverbImpulse(this.spatial.reverbSpace);
+    this.applyReverbImpulse(this.spatial.reverbSpace, true);
     this.applyMixNodes();
     this.applyPannerPosition(this.lastPosition);
 
@@ -311,13 +330,14 @@ export class AuraAudioEngine {
     const cached = this.impulseCache.get(key);
     if (cached && ctx === this.ctx) return cached;
 
-    const spec = REVERB_SPACES.find((s) => s.id === space) ?? REVERB_SPACES[1];
+    const spec = REVERB_SPACES.find((s) => s.id === space) ?? REVERB_SPACES[5];
     const samples = generateImpulseSamples(
       ctx.sampleRate,
       spec.durationSec,
       spec.decay,
       spec.preDelaySec,
       spec.damping,
+      spec.style,
     );
     const buffer = ctx.createBuffer(2, samples.left.length, ctx.sampleRate);
     buffer.getChannelData(0).set(samples.left);
@@ -328,16 +348,55 @@ export class AuraAudioEngine {
     return buffer;
   }
 
-  private applyReverbImpulse(space: ReverbSpace): void {
-    if (!this.ctx || !this.reverbNode) return;
-    this.reverbNode.buffer = this.getImpulseBuffer(this.ctx, space);
+  private getTargetReverbGain(): number {
+    if (!this.spatial.enabled) return 0;
+    return clamp(this.spatial.reverbMix, 0, 0.85) * 0.72;
   }
 
-  private applyMixNodes(): void {
+  private applyReverbImpulse(space: ReverbSpace, immediate = false): void {
+    if (
+      !this.ctx ||
+      !this.reverbNodeA ||
+      !this.reverbGainA ||
+      !this.reverbNodeB ||
+      !this.reverbGainB
+    ) {
+      return;
+    }
+    const buf = this.getImpulseBuffer(this.ctx, space);
+    const targetWet = this.getTargetReverbGain();
+    const now = this.ctx.currentTime;
+
+    if (immediate) {
+      this.reverbNodeA.buffer = buf;
+      this.reverbGainA.gain.setValueAtTime(targetWet, now);
+      this.reverbGainB.gain.setValueAtTime(0, now);
+      this.activeReverbSlot = 'A';
+      return;
+    }
+
+    // Crossfade smoothly between A and B convolvers so live chamber switching never clicks
+    const nextSlot: 'A' | 'B' = this.activeReverbSlot === 'A' ? 'B' : 'A';
+    const nextNode = nextSlot === 'A' ? this.reverbNodeA : this.reverbNodeB;
+    const nextGain = nextSlot === 'A' ? this.reverbGainA : this.reverbGainB;
+    const prevGain = nextSlot === 'A' ? this.reverbGainB : this.reverbGainA;
+
+    nextNode.buffer = buf;
+    nextGain.gain.cancelScheduledValues(now);
+    prevGain.gain.cancelScheduledValues(now);
+    nextGain.gain.setValueAtTime(nextGain.gain.value, now);
+    prevGain.gain.setValueAtTime(prevGain.gain.value, now);
+    nextGain.gain.linearRampToValueAtTime(targetWet, now + 0.14);
+    prevGain.gain.linearRampToValueAtTime(0, now + 0.16);
+    this.activeReverbSlot = nextSlot;
+  }
+
+  private applyMixNodes(skipReverbRamp = false): void {
     if (
       !this.ctx ||
       !this.dryGain ||
-      !this.reverbGain ||
+      !this.reverbGainA ||
+      !this.reverbGainB ||
       !this.delayGain ||
       !this.bassShelf ||
       !this.stereoBlendGain
@@ -346,18 +405,27 @@ export class AuraAudioEngine {
     }
     const now = this.ctx.currentTime;
     const immersion = clamp(this.spatial.immersion ?? 0.92, 0, 1);
+    const activeGain = this.activeReverbSlot === 'A' ? this.reverbGainA : this.reverbGainB;
+    const idleGain = this.activeReverbSlot === 'A' ? this.reverbGainB : this.reverbGainA;
+
     if (this.spatial.enabled) {
       const wet = clamp(this.spatial.reverbMix, 0, 0.85);
       const echo = clamp(this.spatial.echoMix, 0, 0.45);
       this.dryGain.gain.setTargetAtTime(0.62 - wet * 0.18, now, 0.04);
       this.stereoBlendGain.gain.setTargetAtTime(0.32 + immersion * 0.34, now, 0.04);
-      this.reverbGain.gain.setTargetAtTime(wet * 0.72, now, 0.04);
+      if (!skipReverbRamp) {
+        activeGain.gain.setTargetAtTime(wet * 0.72, now, 0.045);
+        idleGain.gain.setTargetAtTime(0, now, 0.045);
+      }
       this.delayGain.gain.setTargetAtTime(echo * (0.55 + immersion * 0.35), now, 0.04);
       this.bassShelf.gain.setTargetAtTime(this.spatial.bassBoost, now, 0.05);
     } else {
       this.dryGain.gain.setTargetAtTime(1, now, 0.04);
       this.stereoBlendGain.gain.setTargetAtTime(0, now, 0.04);
-      this.reverbGain.gain.setTargetAtTime(0, now, 0.04);
+      if (!skipReverbRamp) {
+        activeGain.gain.setTargetAtTime(0, now, 0.04);
+        idleGain.gain.setTargetAtTime(0, now, 0.04);
+      }
       this.delayGain.gain.setTargetAtTime(0, now, 0.04);
       this.bassShelf.gain.setTargetAtTime(0, now, 0.05);
     }
@@ -389,6 +457,12 @@ export class AuraAudioEngine {
         ? computePinnaCutoffHz(target.z, this.spatial.radius, immersion)
         : 19500;
       this.pinnaFilter.frequency.setTargetAtTime(cutoff, now, 0.055);
+    }
+
+    // Subtle rhythmic presence lift on each live 16D jump hop so leaps feel punchy on earbuds & speakers
+    if (this.preGain) {
+      const pulse = this.spatial.enabled ? clamp(pos.jumpPulse ?? 0, 0, 1) : 0;
+      this.preGain.gain.setTargetAtTime(0.86 + pulse * 0.16, now, 0.03);
     }
   }
 
@@ -523,12 +597,17 @@ export class AuraAudioEngine {
   public updateSpatial(next: SpatialSettings): void {
     const spaceChanged = next.reverbSpace !== this.spatial.reverbSpace;
     this.spatial = { ...next };
-    this.lastPosition = computeSpatialPosition(this.phaseRad, this.spatial);
+    this.lastPosition = computeSpatialPosition(this.phaseRad, {
+      ...this.spatial,
+      jumpPhaseRad: this.jumpPhaseRad,
+    });
     if (this.ctx) {
       if (spaceChanged) {
         this.applyReverbImpulse(next.reverbSpace);
+        this.applyMixNodes(true);
+      } else {
+        this.applyMixNodes(false);
       }
-      this.applyMixNodes();
       this.applyPannerPosition(this.lastPosition);
     }
     this.emit();
@@ -572,9 +651,14 @@ export class AuraAudioEngine {
         const dir = this.spatial.reverse ? -1 : 1;
         const radPerSec = (this.spatial.speedRpm * 2 * Math.PI) / 60;
         this.phaseRad += dir * radPerSec * dt;
+        const jumpRate = clamp(this.spatial.jumpRate ?? 1.6, 0.5, 4.0);
+        this.jumpPhaseRad += jumpRate * Math.PI * dt;
       }
 
-      this.lastPosition = computeSpatialPosition(this.phaseRad, this.spatial);
+      this.lastPosition = computeSpatialPosition(this.phaseRad, {
+        ...this.spatial,
+        jumpPhaseRad: this.jumpPhaseRad,
+      });
       this.applyPannerPosition(this.lastPosition);
 
       // Throttle React subscriber updates to ~12 Hz so 60fps canvas runs free of React overhead
@@ -660,15 +744,17 @@ export class AuraAudioEngine {
     const immersion = clamp(this.spatial.immersion ?? 0.92, 0, 1);
     stereoBlend.gain.value = this.spatial.enabled ? 0.32 + immersion * 0.34 : 0;
 
-    // Schedule 16D spatial orbit + pinna shadowing + stereo sweep keyframes
-    const stepSec = 0.08;
+    // Schedule 16D spatial orbit + jumping bounce + pinna shadowing + stereo sweep keyframes
+    const stepSec = 0.06;
     const dir = this.spatial.reverse ? -1 : 1;
     const radPerSec = (this.spatial.speedRpm * 2 * Math.PI) / 60;
+    const jumpRate = clamp(this.spatial.jumpRate ?? 1.6, 0.5, 4.0);
     for (let t = 0; t <= renderDuration; t += stepSec) {
       const phase =
         this.spatial.enabled && this.spatial.pattern !== 'manual' ? dir * radPerSec * t : 0;
+      const jumpPhase = this.spatial.enabled ? jumpRate * Math.PI * t : 0;
       const pos = this.spatial.enabled
-        ? computeSpatialPosition(phase, this.spatial)
+        ? computeSpatialPosition(phase, { ...this.spatial, jumpPhaseRad: jumpPhase })
         : { x: 0, y: 0, z: -1.4 };
       panner.positionX.setValueAtTime(pos.x, t);
       panner.positionY.setValueAtTime(pos.y, t);

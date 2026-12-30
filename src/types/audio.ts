@@ -4,14 +4,42 @@ export type SpatialPattern =
   | 'helix'
   | 'pendulum'
   | 'breathing'
+  | 'jumping'
   | 'manual';
+
+export type ReverbCategory = 'Room' | 'Hall' | 'Echo' | 'FX';
+
+export type ReverbStyle =
+  | 'room'
+  | 'hall'
+  | 'plate'
+  | 'spring'
+  | 'tunnel'
+  | 'shimmer'
+  | 'gated'
+  | 'reverse';
 
 export type ReverbSpace =
   | 'studio'
+  | 'bedroom'
+  | 'woodroom'
+  | 'tiledbath'
+  | 'club'
   | 'concert'
+  | 'opera'
   | 'cathedral'
+  | 'temple'
+  | 'arena'
   | 'tunnel'
-  | 'openair';
+  | 'subway'
+  | 'cave'
+  | 'canyon'
+  | 'openair'
+  | 'plate'
+  | 'spring'
+  | 'shimmer'
+  | 'gated'
+  | 'reverse';
 
 export type TrackCategory = 'Ambient' | 'Raga' | 'Electronic' | 'Uploaded';
 
@@ -58,6 +86,10 @@ export interface SpatialSettings {
   manualY: number;
   /** Reverse orbit direction. */
   reverse: boolean;
+  /** Vertical + stereo 16D jumping bounce strength (0 to 1). */
+  jumpAmount: number;
+  /** Live jumping hops per second (0.5 to 4.0). */
+  jumpRate: number;
 }
 
 export interface SpatialPosition {
@@ -67,6 +99,8 @@ export interface SpatialPosition {
   azimuthDeg: number;
   elevationDeg: number;
   distance: number;
+  /** Normalized live jump height pulse (0 = grounded, 1 = peak leap). */
+  jumpPulse?: number;
 }
 
 export interface TrackItem {

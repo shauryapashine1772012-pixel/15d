@@ -79,6 +79,11 @@ export default function App() {
     if (loaded.pattern === 'manual') {
       loaded.pattern = 'helix';
     }
+    if (!REVERB_SPACES.some((s) => s.id === loaded.reverbSpace)) {
+      loaded.reverbSpace = 'concert';
+    }
+    loaded.jumpAmount = Number.isFinite(loaded.jumpAmount) ? loaded.jumpAmount : DEFAULT_SPATIAL.jumpAmount;
+    loaded.jumpRate = Number.isFinite(loaded.jumpRate) ? loaded.jumpRate : DEFAULT_SPATIAL.jumpRate;
     return loaded;
   });
 
@@ -368,8 +373,14 @@ export default function App() {
 
   const handleApplyPreset = useCallback(
     (preset: SpatialPreset) => {
-      const nextSpatial = { ...preset.spatial };
+      const nextSpatial: SpatialSettings = {
+        ...DEFAULT_SPATIAL,
+        ...preset.spatial,
+      };
       if (nextSpatial.pattern === 'manual') nextSpatial.pattern = 'helix';
+      if (!REVERB_SPACES.some((s) => s.id === nextSpatial.reverbSpace)) {
+        nextSpatial.reverbSpace = 'concert';
+      }
       setSpatial(nextSpatial);
       setEq({ ...preset.eq });
       setActivePresetId(preset.id);
@@ -473,7 +484,7 @@ export default function App() {
       {notice && (
         <div
           role={notice.tone === 'error' ? 'alert' : 'status'}
-          className={`fixed top-16 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-lg text-xs font-medium border shadow-lg backdrop-blur-md ${
+          className={`fixed bottom-24 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-lg text-xs font-medium border shadow-lg backdrop-blur-md pointer-events-none ${
             notice.tone === 'error'
               ? 'bg-[#261914]/90 border-[#D97706] text-[#FDE68A]'
               : 'bg-[#12151C]/90 border-white/15 text-[#F4F3F0]'
@@ -598,7 +609,7 @@ export default function App() {
               <div className="space-y-2">
                 <span className="text-xs text-[#A7A6B0]">Sound Profile</span>
                 <div className="flex items-center gap-2 overflow-x-auto pb-1 aura-scroll">
-                  {BUILT_IN_PRESETS.slice(0, 5).map((preset) => {
+                  {BUILT_IN_PRESETS.slice(0, 6).map((preset) => {
                     const active = activePresetId === preset.id;
                     return (
                       <button
